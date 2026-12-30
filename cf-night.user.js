@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.4.0
+// @version      2.4.1
 // @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
 // @match        *://*.codeforces.com/*
 // @match        *://*.codeforc.es/*
@@ -85,7 +85,7 @@
       'logo-mode':day?'normal':'initial',shadow:day?'none':'0 1px 2px #0009',
       'score-l':day?'25%':'70%', 'glow':day?'.96':'1.04', 'glow-peak':day?'1.04':'1.14', tint:day?'.75':'1',
       // White image backgrounds disappear into a light page when multiplied with it.
-      blend:day?'multiply':'normal', knock:day?'multiply':'screen', flip:day?'0':'1', lava:day?'.5':'1', bell:day?'.85':'1.45',
+      blend:day?'multiply':'normal', knock:day?'multiply':'screen', flip:day?'0':'1', lava:day?'.5':'1',
       card:day?`0 1px 3px ${blend(bg,fg,.6)}2e`:'none',
       'gradient-filter':day?'brightness(.46)':'none', empty:blend(bg,fg,.145)};
     const colors = day
@@ -348,7 +348,8 @@
     /* A thin outline keeps the line readable on a band of its own color. */
     .cn-graph .cn-case { fill: var(--cn-bg); stroke: var(--cn-bg); stroke-width: 0; }
     .cn-graph .cn-case .cn-path { stroke-width: 4.6; }
-    .cn-graph .cn-peak { fill: var(--cn-fg); font-size: 12px; paint-order: stroke; stroke: var(--cn-bg); stroke-width: 2.5px; stroke-linejoin: round; }
+    .cn-graph .cn-peak rect { fill: var(--cn-box); stroke: var(--cn-line); }
+    .cn-graph .cn-peak text { font-size: 11px; }
     .cn-graph .cn-hint { opacity: 0; transition: opacity .15s; }
     .cn-graph:is(:hover,:focus-visible) .cn-hint { opacity: 1; }
     .cn-graph .cn-drag { fill: var(--cn-link); fill-opacity: .18; }
@@ -391,7 +392,7 @@
       border-color: var(--cn-line) !important; box-shadow: none !important;
     }
     /* These sit on the page itself. Page color, not transparent, in case one is inside the flyout. */
-    #header#header :is(.cn-notice, .cn-bell),
+    #header#header .cn-notice,
     #header#header :is(div, span, td, table, a):has(> .cn-notice):not(.lang-chooser),
     #header#header .lang-chooser :is(td,table,div,span):has(.cn-notice) {
       background-color: var(--cn-bg) !important; color: var(--cn-sub) !important;
@@ -405,8 +406,7 @@
     #header .cn-notice :is(span, b, a) { background: transparent !important; color: inherit !important; }
     #header .cn-notice a, #header a.cn-notice { color: var(--cn-link) !important; }
     #header .cn-notice img { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
-    #header .cn-bell img, #header img.cn-bell { filter: invert(var(--cn-invert)) brightness(var(--cn-bell)); }
-    #header .cn-bell svg { color: var(--cn-fg); fill: currentColor; }
+    #header .cn-icon { filter: url(#cn-key) !important; }
   }`);
   // Recolor only neutral pixels. Use alpha for antialiasing against the page.
   function recolor(img) {
@@ -434,33 +434,42 @@
   }
 
   function headerFixes(header) {
+    // Turns a dark-on-white picture into its shape alone, in the theme's text color.
+    const key = document.createElement('div');
+    key.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <filter id="cn-key" color-interpolation-filters="sRGB">
+        <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1.2 -1.2 -1.2 3.6 0" result="shape"/>
+        <feFlood style="flood-color:var(--cn-fg)"/><feComposite operator="in" in2="shape"/></filter></svg>`;
+    document.body.append(key.firstChild);
+    const mark = (name, targets) => {
+      for (const el of header.querySelectorAll('.' + name)) if (!targets.has(el)) el.classList.remove(name);
+      for (const el of targets) el.classList.add(name);
+    };
     const fix = () => {
-      // Prefer explicit labels. An older header used an unlabelled icon next to the language flags.
-      const notices = new Set(), bells = new Set();
-      for (const el of header.querySelectorAll('a, span, div, img, svg, i, button')) {
+      const notices = new Set(), icons = new Set();
+      for (const el of header.querySelectorAll('a, span, div, img, i, button')) {
         const label = [el.id, el.classList.value, el.getAttribute('src'), el.getAttribute('href'),
-          el.getAttribute('title'), el.getAttribute('alt')].join(' ').replace(/cn-(bell|notice)/g, '');
+          el.getAttribute('title'), el.getAttribute('alt')].join(' ').replace(/cn-(icon|notice)/g, '');
         const target = el.closest('a, button') || el;
         if (target.matches('.lang-chooser, .rated-user, a[href*="/profile/"]')) continue;
         const badge = /\/messages?(?:[/?#\s]|$)/i.test(label) ||
           [...el.childNodes].some(n => n.nodeType === 3 && /^(You have\b|Wow\b)/i.test(n.textContent.trim()));
         if (badge && !target.querySelector('.lang-chooser, .rated-user')) notices.add(target);
-        if ((el.matches('img, svg, i, button, a') || el.getAttribute('src')) &&
-            /bell|notif(?:y|ication)/i.test(label) && !target.querySelector('.rated-user')) bells.add(target);
       }
-      if (!bells.size) {
-        const icon = [...header.querySelectorAll('img')].find(img => {
-          if (/flag|\b(?:gb|ru|en)\b|english|russian/i.test([img.src,img.alt,img.title,img.className].join(' '))) return false;
-          const r = img.getBoundingClientRect();
-          return r.width >= 10 && r.width <= 32 && r.height >= 10 && r.height <= 32 &&
-            r.left >= innerWidth * .55 && r.top >= 0 && r.top <= 80 && !img.closest('a[href*="/profile/"]');
-        });
-        if (icon) bells.add(icon.closest('a') || icon);
+      mark('cn-notice', notices);
+      const lines = [...notices].map(el => el.getBoundingClientRect()).filter(r => r.height && r.height < 40);
+      // CF gives the bell no reliable name, and it may be an image or a background. Go by looks:
+      // any small picture in the header, except the flags and the envelope beside the message.
+      for (const el of header.querySelectorAll('.lang-chooser *')) {
+        const back = getComputedStyle(el).backgroundImage;
+        if (!el.matches('img, input[type=image]') && !back.includes('url(')) continue;
+        if (el.closest('.cn-notice') || el.querySelector('img')) continue;
+        if (/flag|\b(?:gb|ru|en)\b|english|русск/i.test([el.getAttribute('src'), back, el.title, el.alt].join(' '))) continue;
+        const {width,height,top} = el.getBoundingClientRect(), middle = top + height/2;
+        if (lines.some(r => middle > r.top && middle < r.bottom)) continue;
+        if (width >= 8 && width <= 40 && height >= 8 && height <= 40) icons.add(el);
       }
-      for (const [name, targets] of [['cn-notice', notices], ['cn-bell', bells]]) {
-        for (const el of header.querySelectorAll('.' + name)) if (!targets.has(el)) el.classList.remove(name);
-        for (const el of targets) el.classList.add(name);
-      }
+      mark('cn-icon', icons);
     };
     const fixLogo = img => {
       if (!img.matches(logo) && (img.naturalWidth < 250 || img.naturalHeight < 40)) return;
@@ -471,7 +480,8 @@
     header.addEventListener('load', e => { if (e.target instanceof HTMLImageElement) { fixLogo(e.target); fix(); } }, true);
     fix();
     new MutationObserver(fix).observe(header, {childList:true, subtree:true, characterData:true,
-      attributes:true, attributeFilter:['href','title','alt','src']});
+      attributes:true, attributeFilter:['href','title','alt','src','style']});
+    window.addEventListener('load', fix, {once:true});
   }
 
   // One sample-test can contain several input/output pairs, each starting again at case 1.
@@ -559,7 +569,7 @@
       const [x0,x1] = view, wide = W-L-R, tall = H-T-B;
       const shown = rows.filter(r => r[0] >= x0 && r[0] <= x1);
       const ratings = shown.map(r => r[1]);
-      const lo = Math.min(...ratings), hi = Math.max(...ratings), room = Math.max(90,.12*(hi-lo));
+      const lo = Math.min(...ratings), hi = Math.max(...ratings), room = Math.max(90,.14*(hi-lo));
       X = t => L + wide*(t-x0)/(x1-x0);
       Y = v => T + tall*(hi+room-v)/(hi-lo+2*room);
       const inside = v => Math.max(T,Math.min(H-B,Y(v)));
@@ -588,7 +598,7 @@
           'fill:var(--cn-box);stroke:var(--cn-sub)' : 'fill:'+bandColor(bandAt(r[1]))}"/>`;
       }).join('');
       const best = rows.reduce((a,b) => b[1] > a[1] ? b : a), [bx,by] = [X(best[0]),Y(best[1])];
-      const zoomed = view !== full;
+      const zoomed = view !== full, band = bandAt(best[1]);
       svg.innerHTML = `<defs>
           <clipPath id="cn-plot"><rect x="${L}" y="${T}" width="${wide}" height="${tall}"/></clipPath>
           <clipPath id="cn-high"><rect x="${L}" y="${T}" width="${wide}" height="${sky ? sky.end-T : 0}"/></clipPath>
@@ -605,11 +615,20 @@
         <g clip-path="url(#cn-plot)"><path class="cn-path" d="${line}" stroke="url(#cn-rise)"/>
           <path class="cn-path" d="${line}" stroke="url(#cn-sky)" clip-path="url(#cn-high)"/></g>
         ${dots}
-        ${best[0] < x0 || best[0] > x1 ? '' : `<circle cx="${bx}" cy="${by}" r="${size+1.6}" style="fill:${bandColor(bandAt(best[1]))};stroke:var(--cn-fg)"/>
-          <text class="cn-peak" x="${Math.max(L+18,Math.min(W-R-18,bx))}" y="${by-9}" text-anchor="middle">${best[1]}</text>`}
+        ${best[0] < x0 || best[0] > x1 ? '' : `<circle cx="${bx}" cy="${by}" r="${size+1.6}" style="fill:${bandColor(band)};stroke:var(--cn-fg)"/>
+          <g class="cn-peak"><rect height="18" rx="5"/><text y="12.5" text-anchor="middle">max <tspan
+            style="fill:${band === 'lgm' ? 'var(--cn-fg)' : bandColor(band)};font-weight:700">${best[1]}</tspan></text></g>`}
         <text class="cn-hint" x="${L}" y="-6">${zoomed ? 'Double-click to reset' : 'Drag to zoom · click to pin'}</text>
         <rect class="cn-drag" y="${T}" height="${tall}" width="0"/>
         <g class="cn-at" visibility="hidden"><line y1="${T}" y2="${H-B}"/><circle r="${size+3}"/></g>`;
+      const peak = $('.cn-peak');
+      if (peak) {
+        // Sized to its text, centered over the point and kept inside the plot.
+        const w = peak.lastChild.getComputedTextLength()+14, x = Math.max(L+3,Math.min(W-R-3-w,bx-w/2));
+        peak.setAttribute('transform',`translate(${x} ${Math.max(T+3,by-size-26)})`);
+        peak.firstChild.setAttribute('width',w);
+        peak.lastChild.setAttribute('x',w/2);
+      }
       point(at);
     }
 
