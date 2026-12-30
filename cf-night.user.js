@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.2.1
+// @version      2.3.0
 // @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
 // @match        *://*.codeforces.com/*
 // @match        *://*.codeforc.es/*
@@ -14,6 +14,7 @@
 // @connect      127.0.0.1
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
+// @grant        unsafeWindow
 // ==/UserScript==
 
 (() => {
@@ -95,7 +96,9 @@
     p.red = readable(colors[7],light(bg));
     const rainbow = ['#ff414b','#ff9234','#ffd719','#6fea39','#20ee71','#20eed0',
                      '#19dbff','#499fff','#7363ff','#b056ff','#ff54ee','#ff52a4','#ff414b'];
-    p.spectrum = rainbow.map(c => readable(c)).join(',');
+    const sky = rainbow.map(c => readable(c));
+    sky.forEach((c,i) => { p['sky-'+i] = c; });  // SVG gradients need one color per stop
+    p.spectrum = sky.join(',');
     return p;
   }
   function themeCSS(color) {
@@ -307,6 +310,33 @@
     }
     #usersRatingGraphPlaceholder .flot-base { filter: brightness(var(--cn-shade)); }
     #usersRatingGraphPlaceholder .legend > div { background: var(--cn-box) !important; }
+    /* Our graph covers the native one, which keeps its layout and returns if CF changes its data. */
+    #usersRatingGraphPlaceholder.cn-off { visibility: hidden; }
+    .cn-graph { position: relative; height: 300px; margin-top: -300px; font: 11px/1.5 verdana, arial, sans-serif;
+      cursor: crosshair; user-select: none; touch-action: pan-y; }
+    .cn-graph[hidden], .cn-tip[hidden] { display: none; }
+    .cn-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    .cn-graph text { fill: var(--cn-sub); }
+    .cn-graph .cn-grid { stroke: var(--cn-line); stroke-opacity: .55; }
+    .cn-graph .cn-path { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
+    .cn-graph .cn-peak { fill: var(--cn-fg); font-weight: 700; }
+    .cn-graph .cn-hint { opacity: 0; transition: opacity .15s; }
+    .cn-graph:is(:hover,:focus-visible) .cn-hint { opacity: 1; }
+    .cn-graph .cn-drag { fill: var(--cn-link); fill-opacity: .18; }
+    .cn-graph .cn-at { stroke: var(--cn-fg); fill: none; }
+    .cn-graph .cn-at line { stroke-opacity: .35; }
+    .cn-graph .cn-at circle { stroke-width: 2; }
+    .cn-tip { position: absolute; z-index: 5; max-width: 270px; padding: 8px 11px; pointer-events: none;
+      background: var(--cn-box); color: var(--cn-sub); border: 1px solid var(--cn-line); border-radius: 7px;
+      box-shadow: 0 4px 16px #0005; }
+    .cn-tip.cn-pinned { pointer-events: auto; cursor: auto; user-select: text; border-color: var(--cn-link); }
+    .cn-tip b { font-size: 16px; } .cn-tip i { font-style: normal; font-weight: 700; margin: 0 5px; }
+    .cn-tip .cn-lgm { background: linear-gradient(90deg, var(--cn-spectrum)); -webkit-background-clip: text;
+      background-clip: text; color: transparent !important; }
+    .cn-tip .cn-title { text-transform: capitalize; }
+    .cn-tip .cn-round { display: block; margin: 2px 0; font-size: 12px; }
+    body > #tooltip { background: var(--cn-box) !important; color: var(--cn-fg) !important;
+      border-color: var(--cn-line) !important; opacity: 1 !important; }
     .userActivityRoundBox text { fill: var(--cn-sub) !important; }
     .userActivityRoundBox rect.day { rx: 2px; }
     /* A static spectrum by week for LGMs, with violet as a fallback. */
@@ -462,6 +492,195 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(paint);
     }).observe(table, {childList:true, characterData:true, subtree:true});
+  }
+
+  // Rating graph, redrawn as SVG from the data CF already loaded. Colors are CSS variables,
+  // so themes apply live. Hover: nearest contest. Click: pin. Drag: zoom. Double-click: reset.
+  // Each band is [lowest rating, color, tint %].
+  const bands = [[-1e4,'gray',10],[1200,'green',12],[1400,'cyan',12],[1600,'blue',14],[1900,'violet',14],
+    [2100,'orange',10],[2300,'orange',17],[2400,'red',12],[2600,'red',17],[3000,'lgm',0]];
+  const bandAt = rating => bands.findLast(([from]) => rating >= from)[1];
+  const bandColor = name => name === 'lgm' ? 'url(#cn-sky)' : `var(--cn-${name})`;
+  function ratingGraph(box) {
+    if (followSystem && !matchMedia('(prefers-color-scheme: dark)').matches) return;
+    const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
+    const H = 300, L = 42, R = 8, T = 8, B = 24, DAY = 864e5;
+    const host = document.createElement('div');
+    host.className = 'cn-graph';
+    host.hidden = true;
+    host.tabIndex = 0;
+    host.setAttribute('role','group');
+    host.setAttribute('aria-label','Rating graph. Use the arrow keys to step through contests.');
+    host.innerHTML = `<svg></svg><div class="cn-tip" role="status" hidden><b></b><i></i><span class="cn-title"></span>
+      <a class="cn-round"></a><span class="cn-place"></span> · <a class="cn-date"></a> · <a class="cn-share">Share</a></div>`;
+    const svg = host.firstChild, tip = host.lastChild, $ = s => host.querySelector(s);
+    let rows = [], unrated = new Set(), full, view, X, Y, at = null, pinned = false, drag = null;
+
+    function draw() {
+      const W = host.clientWidth;
+      if (!W || !rows.length) return;
+      const [x0,x1] = view, wide = W-L-R, tall = H-T-B;
+      const shown = rows.filter(r => r[0] >= x0 && r[0] <= x1);
+      const ratings = shown.map(r => r[1]);
+      const lo = Math.min(...ratings), hi = Math.max(...ratings), room = Math.max(90,.12*(hi-lo));
+      X = t => L + wide*(t-x0)/(x1-x0);
+      Y = v => T + tall*(hi+room-v)/(hi-lo+2*room);
+      const inside = v => Math.max(T,Math.min(H-B,Y(v)));
+      const stripes = bands.map(([from,name,tint],i) => ({from,name,tint,
+        top:inside(bands[i+1]?.[0] ?? 1e5), end:inside(from)})).filter(s => s.end > s.top);
+      const sky = stripes.find(s => s.name === 'lgm');
+
+      let labels = '', last = Infinity;
+      for (const s of stripes) {
+        if (s.from < 0 || s.end >= H-B || last - s.end < 13) continue;
+        labels += `<text x="${L-6}" y="${s.end+4}" text-anchor="end">${s.from}</text>`;
+        last = s.end;
+      }
+      const step = [1,2,3,6,12,24,60].find(m => (x1-x0)/(30.4*DAY*m) < wide/62) || 120;
+      const year = new Date(x0).getFullYear(), base = year - year % Math.max(1,step/12);
+      for (let m = 0, t; (t = new Date(base,m,1)) <= x1; m += step) {
+        if (t < x0) continue;
+        const x = X(+t), name = t.getMonth() ? t.toLocaleString('en',{month:'short'}) : t.getFullYear();
+        labels += `<path class="cn-grid" d="M${x} ${T}V${H-B}"/><text x="${x}" y="${H-7}" text-anchor="middle">${name}</text>`;
+      }
+      const line = 'M' + rows.map(r => X(r[0]).toFixed(1) + ' ' + Y(r[1]).toFixed(1)).join('L');
+      const size = Math.max(1.5,Math.min(3.6,.5*wide/shown.length));
+      const dots = shown.map(r => {
+        const free = unrated.has(r[0]);
+        return `<circle cx="${X(r[0])}" cy="${Y(r[1])}" r="${free ? Math.max(2.2,size-.6) : size}" style="${free ?
+          'fill:var(--cn-box);stroke:var(--cn-sub)' : 'fill:'+bandColor(bandAt(r[1]))}"/>`;
+      }).join('');
+      const best = rows.reduce((a,b) => b[1] > a[1] ? b : a), [bx,by] = [X(best[0]),Y(best[1])];
+      const zoomed = view !== full;
+      svg.innerHTML = `<defs>
+          <clipPath id="cn-plot"><rect x="${L}" y="${T}" width="${wide}" height="${tall}"/></clipPath>
+          <clipPath id="cn-high"><rect x="${L}" y="${T}" width="${wide}" height="${sky ? sky.end-T : 0}"/></clipPath>
+          <linearGradient id="cn-sky" gradientUnits="userSpaceOnUse" x1="${L}" x2="${W-R}" y1="0" y2="0">
+            ${Array.from({length:13},(_,i) => `<stop offset="${i/12}" style="stop-color:var(--cn-sky-${i})"/>`).join('')}</linearGradient>
+          <linearGradient id="cn-rise" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${T}" y2="${H-B}">
+            ${stripes.toReversed().map(s => [s.top,s.end].map(y => `<stop offset="${(y-T)/tall}" style="${s === sky ?
+              'stop-opacity:0' : 'stop-color:'+bandColor(s.name)}"/>`).join('')).join('')}</linearGradient></defs>
+        ${stripes.map(s => `<rect x="${L}" y="${s.top}" width="${wide}" height="${s.end-s.top}" style="${s === sky ?
+          'fill:url(#cn-sky);fill-opacity:.15' : `fill:color-mix(in srgb,var(--cn-${s.name}) ${s.tint}%,var(--cn-box))`}"/>`).join('')}
+        ${labels}
+        <g clip-path="url(#cn-plot)"><path class="cn-path" d="${line}" stroke="url(#cn-rise)"/>
+          <path class="cn-path" d="${line}" stroke="url(#cn-sky)" clip-path="url(#cn-high)"/></g>
+        ${dots}
+        ${best[0] < x0 || best[0] > x1 ? '' : `<circle cx="${bx}" cy="${by}" r="${size+1.6}" style="fill:${bandColor(bandAt(best[1]))};stroke:var(--cn-fg)"/>
+          <text class="cn-peak" x="${Math.max(L+18,Math.min(W-R-18,bx))}" y="${by-9}" text-anchor="middle">${best[1]}</text>`}
+        <text class="cn-hint" x="${L}" y="-6">${zoomed ? 'Double-click to reset' : 'Drag to zoom · click to pin'}</text>
+        <rect class="cn-drag" y="${T}" height="${tall}" width="0"/>
+        <g class="cn-at" visibility="hidden"><line y1="${T}" y2="${H-B}"/><circle r="${size+3}"/></g>`;
+      point(at);
+    }
+
+    function link(el, url, text) {
+      el.textContent = text;
+      if (/^(https?:\/\/|\/(?!\/))/.test(url)) el.href = url; else el.removeAttribute('href');
+    }
+    function point(i) {
+      const r = rows[i];
+      const visible = Boolean(r) && r[0] >= view[0] && r[0] <= view[1];
+      at = visible ? i : null;
+      if (!visible) pinned = false;
+      tip.hidden = !visible;
+      tip.classList.toggle('cn-pinned',pinned);
+      $('.cn-at').setAttribute('visibility',visible ? 'visible' : 'hidden');
+      if (!visible) return;
+      const [time,rating,,name,,delta,place,standings,title] = r, x = X(time), y = Y(rating);
+      const band = bandAt(rating), free = unrated.has(time);
+      $('.cn-at line').setAttribute('transform',`translate(${x})`);
+      $('.cn-at circle').setAttribute('transform',`translate(${x} ${y})`);
+      $('.cn-tip b').textContent = rating;
+      $('.cn-tip b').className = band === 'lgm' ? 'cn-lgm' : '';
+      $('.cn-tip b').style.color = band === 'lgm' ? '' : bandColor(band);
+      $('.cn-tip i').textContent = free ? 'unrated' : (delta > 0 ? '+' : delta < 0 ? '−' : '') + Math.abs(delta);
+      $('.cn-tip i').style.color = `var(--cn-${free || !+delta ? 'sub' : delta > 0 ? 'ok' : 'bad'})`;
+      $('.cn-title').textContent = title;
+      $('.cn-place').textContent = 'Rank ' + place;
+      link($('.cn-round'),standings,name);
+      link($('.cn-date'),r[13],new Date(time).toLocaleString('en',{dateStyle:'medium',timeStyle:'short',hourCycle:'h23'}));
+      link($('.cn-share'),/^\d+$/.test(r[10]) ? '/bestRatingChanges/'+r[10] : '','Share');
+      // Beside the point, in the half of the graph the line is not using there.
+      const w = tip.offsetWidth, h = tip.offsetHeight, right = x+14+w <= host.clientWidth;
+      tip.style.left = (right ? x+14 : Math.max(0,x-14-w)) + 'px';
+      tip.style.top = (y < (H-B)/2 ? H-B-h-6 : T+6) + 'px';
+    }
+    // Mostly horizontal, with enough vertical weight to separate contests on nearby days.
+    function nearest(e) {
+      const {left,top} = host.getBoundingClientRect(), x = e.clientX-left, y = e.clientY-top;
+      let found = null, least = Infinity;
+      rows.forEach((r,i) => {
+        if (r[0] < view[0] || r[0] > view[1]) return;
+        const d = (X(r[0])-x)**2 + .12*(Y(r[1])-y)**2;
+        if (d < least) [found,least] = [i,d];
+      });
+      return found;
+    }
+    const timeAt = x => view[0] + (view[1]-view[0])*Math.max(0,Math.min(1,(x-L)/(host.clientWidth-L-R)));
+    const inTip = e => pinned && tip.contains(e.target);
+    host.addEventListener('pointerdown', e => {
+      if (e.button || inTip(e)) return;
+      drag = {from:e.clientX - host.getBoundingClientRect().left, wide:false};
+      host.setPointerCapture(e.pointerId);
+    });
+    host.addEventListener('pointermove', e => {
+      if (drag) {
+        const x = Math.max(L,Math.min(host.clientWidth-R,e.clientX - host.getBoundingClientRect().left));
+        drag.to = x;
+        drag.wide ||= Math.abs(x-drag.from) > 6;
+        if (drag.wide) {
+          pinned = false;
+          point(null);
+          $('.cn-drag').setAttribute('x',Math.min(x,drag.from));
+          $('.cn-drag').setAttribute('width',Math.abs(x-drag.from));
+        }
+      } else if (!pinned) point(nearest(e));
+    });
+    host.addEventListener('pointerup', e => {
+      if (!drag) return;
+      const {from,to,wide} = drag;
+      drag = null;
+      if (!wide) { pinned = !pinned; return point(nearest(e)); }
+      let [a,b] = [timeAt(from),timeAt(to)].sort((p,q) => p-q);
+      const spare = (45*DAY - (b-a))/2;  // Keep at least 45 days in view.
+      if (spare > 0) { a -= spare; b += spare; }
+      if (rows.some(r => r[0] >= a && r[0] <= b)) view = [a,b];
+      draw();
+    });
+    host.addEventListener('pointercancel', () => { drag = null; draw(); });
+    host.addEventListener('pointerleave', () => { if (!pinned && !drag) point(null); });
+    const reset = () => { view = full; pinned = false; at = null; draw(); };
+    host.addEventListener('dblclick', e => { if (!inTip(e)) reset(); });
+    host.addEventListener('keydown', e => {
+      const move = {ArrowLeft:-1,ArrowRight:1}[e.key];
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === 'Escape') return reset();
+      if (!move) return;
+      e.preventDefault();
+      const next = at === null ? rows.findLastIndex(r => r[0] <= view[1]) : at + move;
+      if (rows[next] && rows[next][0] >= view[0] && rows[next][0] <= view[1]) { pinned = true; point(next); }
+    });
+
+    function sync() {
+      let series = [];
+      try { series = [...page.jQuery(box).data('plot').getData()]; } catch { /* Not plotted yet. */ }
+      const named = series.filter(s => s.label && s.data.length);
+      const usable = named.length === 1 && named[0].data.every(r => r.length > 8 && r[0] > 0 && Number.isFinite(r[1]));
+      host.hidden = !usable;
+      box.classList.toggle('cn-off',usable);
+      if (!usable) return;
+      rows = [...named[0].data].sort((a,b) => a[0]-b[0]);
+      // "All" adds a second series with the unrated contests, marked by contest -1.
+      unrated = new Set(series.filter(s => !s.label).flatMap(s => s.data.filter(r => r[2] === -1).map(r => r[0])));
+      const first = rows[0][0], end = rows.at(-1)[0], pad = Math.max(15*DAY,.012*(end-first));
+      view = full = [first-pad,end+pad];
+      draw();
+    }
+    box.after(host);
+    new MutationObserver(sync).observe(box,{childList:true});
+    new ResizeObserver(draw).observe(host);
+    sync();
   }
 
   // Only validated handles and hex colors are interpolated into CSS.
@@ -886,6 +1105,8 @@
     if (header) headerFixes(header);
     document.querySelectorAll('table.standings').forEach(standings);
     pairSamples();
+    const graph = document.getElementById('usersRatingGraphPlaceholder');
+    if (graph) ratingGraph(graph);
     colorControls();
     shortcuts();
   }
