@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.3.2
+// @version      2.4.0
 // @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
 // @match        *://*.codeforces.com/*
 // @match        *://*.codeforc.es/*
@@ -33,10 +33,10 @@
     Ember:     ['#251a19','#f4e2d2','#ffb46a','#ff8898'],
     Aubergine: ['#24192f','#ece1fa','#e9a4ff','#85deee'],
     Abyss:     ['#071620','#d6ecf3','#57d4ff','#9ff2c3'],
-    Paper:     ['#fcf4df','#392f25','#864319','#8f294a'],
-    Porcelain: ['#f4f8ff','#1c2d46','#1554a1','#6532a6'],
-    Sage:      ['#eef6eb','#20372d','#016356','#754506'],
-    Wisteria:  ['#f6f1fc','#312944','#6935a0','#a32669'],
+    Paper:     ['#f3ead8','#33291f','#a8410b','#9c1c4c'],
+    Porcelain: ['#e8eef8','#17233a','#0b57d0','#7a30d0'],
+    Sage:      ['#e3eee2','#1a3027','#00755a','#8c4a00'],
+    Wisteria:  ['#eee7f8','#2a2140','#6c30c8','#b01e70'],
   };
   const isColor = s => typeof s === 'string' && /^#[\da-f]{6}$/i.test(s);
   let theme = GM_getValue('theme', themes.Charcoal[0]);
@@ -58,11 +58,14 @@
     const paper = day ? '#ffffff' : '#000000';
     let bg = base;
     while (day ? light(bg) < .72 : light(bg) > .028) bg = blend(bg,paper,.06);
-    const box = blend(bg,ink,.055), band = blend(bg,ink,.033), deep = blend(bg,paper,.2);
-    const pass = blend(bg,'#0cbb50',.135), fail = blend(bg,'#f04163',.13);
-    const hover = blend(bg,accent,.12), focus = blend(bg,accent,.16);
+    // Dark panels rise from the page with a little white. Light ones are near-white cards.
+    const box = day ? blend(bg,paper,.88) : blend(bg,ink,.055);
+    const band = day ? blend(box,bg,.42) : blend(bg,ink,.033);
+    const deep = blend(bg,paper,day ? .62 : .2), table = day ? box : bg, head = day ? blend(box,bg,.8) : box;
+    const pass = blend(table,'#0cbb50',.135), fail = blend(table,'#f04163',.13);
+    const hover = blend(table,accent,day ? .07 : .12), focus = blend(table,accent,day ? .12 : .16);
     // Compare against the least favorable surface, including selected and solved rows.
-    const edge = (day ? Math.min : Math.max)(...[bg,box,band,deep,pass,fail,hover,focus].map(light));
+    const edge = (day ? Math.min : Math.max)(...[bg,box,band,head,deep,pass,fail,hover,focus].map(light));
     function readable(color, surface = edge) {
       const target = day ? (surface+.05)/4.5 : (surface+.05)*4.5;
       for (let i=0; i<50; i++) {
@@ -71,30 +74,35 @@
       }
       return ink;
     }
-    const p = {bg,box,band,deep,pass,fail,hover,focus,fg:readable(fg),
-      line:blend(bg,fg,.25),sub:readable(blend(bg,fg,.78)),math:blend(fg,ink,.48),
-      title:readable(blend(accent,fg,day ? .32 : .42)),
+    const p = {bg,box,band,deep,table,head,zebra:day ? band : bg,pass,fail,hover,focus,fg:readable(fg),
+      line:blend(bg,fg,day ? .17 : .25),sub:readable(blend(bg,fg,.78)),math:blend(fg,ink,.48),
+      title:readable(blend(accent,fg,day ? .18 : .42)),
       link:readable(accent),visited:readable(blend(accent,day?'#741b84':'#e3b7ff',.55)),
-      ok:readable(day?'#00702b':'#39ef63'),bad:readable(day?'#bc1642':'#ff8095'),
+      ok:readable(day?'#00803a':'#39ef63'),bad:readable(day?'#d00f3d':'#ff8095'),
       keyword:readable(keyword),str:readable(day?'#087044':'#9cd8b3'),
       type:readable(day?'#854700':'#efbd81'),lit:readable(day?'#164fa2':'#9dc4ff'),
       scheme:day?'light':'dark', invert:day?'0':'.9', shade:day?'1':'.86',
       'logo-mode':day?'normal':'initial',shadow:day?'none':'0 1px 2px #0009',
-      'score-l':day?'21%':'70%', 'glow':day?'.88':'1.04', 'glow-peak':day?'.97':'1.14', tint:day?'1.5':'3',
+      'score-l':day?'25%':'70%', 'glow':day?'.96':'1.04', 'glow-peak':day?'1.04':'1.14', tint:day?'.75':'1',
+      // White image backgrounds disappear into a light page when multiplied with it.
+      blend:day?'multiply':'normal', knock:day?'multiply':'screen', flip:day?'0':'1', lava:day?'.5':'1', bell:day?'.85':'1.45',
+      card:day?`0 1px 3px ${blend(bg,fg,.6)}2e`:'none',
       'gradient-filter':day?'brightness(.46)':'none', empty:blend(bg,fg,.145)};
     const colors = day
-      ? [fg,'#555c6c','#087524','#007778','#153ec6','#8a25a9','#ad5000','#d00016','#804304']
+      ? [fg,'#5c6474','#0b8420','#00807f','#1d44e4','#a01dba','#b85600','#e2001c','#965000']
       : [fg,'#acb7c4','#68d88b','#45d6cf','#82a5ff','#d293ff','#ffae30','#ff1d32','#ffd455'];
     ranks.forEach((rank,i) => { p[rank] = readable(colors[i]); });
     // Headquarters uses the same rank marker on profile labels and handles.
-    const edgeColor = readable(day ? '#65245b' : '#ffac51');
-    const glint = day ? '#261436' : '#fffceb';
+    const edgeColor = readable(day ? '#8d1c6c' : '#ffac51');
+    const glint = day ? '#3c1a60' : '#fffceb';
     p.hq = [p.admin,edgeColor,p.admin,glint,p.admin,edgeColor,p.admin].join(',');
     // Keep the GM red saturated where the surface permits it.
     p['red-tint'] = p.red;
     p['red-box'] = readable(colors[7],light(box));
     p.red = readable(colors[7],light(bg));
-    const rainbow = ['#ff414b','#ff9234','#ffd719','#6fea39','#20ee71','#20eed0',
+    const rainbow = day
+      ? ['#e0002d','#cc4400','#a06a00','#3f8500','#008a35','#008570','#007fa6','#1668e3','#4f46e8','#7d30e2','#b01dcb','#d1127f','#e0002d']
+      : ['#ff414b','#ff9234','#ffd719','#6fea39','#20ee71','#20eed0',
                      '#19dbff','#499fff','#7363ff','#b056ff','#ff54ee','#ff52a4','#ff414b'];
     const sky = rainbow.map(c => readable(c));
     sky.forEach((c,i) => { p['sky-'+i] = c; });  // SVG gradients need one color per stop
@@ -119,7 +127,8 @@
         .ttypography :is(h1,h2,h3,h4,h5,h6), table, .setting-name, .popup .content,
         .comments label, .comments .comment-content, .contest-state-phase) { color: var(--cn-fg) !important; }
     body :is(.notice, .lang-chooser, #footer, .cell-time, .small, .smaller, .flot-text,
-        .legendLabel, .format-humantime, .userbox [style*="#777"], .tag-box,
+        .legendLabel, .format-humantime, .userbox [style*="#777"], #pageContent > [style*="#888"],
+        #pageContent div[style*="#888"], .tag-box,
         ._UserActivityFrame_counterDescription) { color: var(--cn-sub) !important; }
     /* CF gives nested quotes their own dark color. Keep the native italics. */
     #body .ttypography blockquote, #body .ttypography blockquote :is(p,li) {
@@ -171,7 +180,16 @@
       background-color: var(--cn-box) !important; opacity: 1 !important;
     }
     #body #sidebar .rtable:has(.contest-state-phase) a:any-link:not(.rated-user,.cn-clock) { color: var(--cn-link) !important; }
-    .second-level-menu-list li.backLava { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
+    .second-level-menu-list li.backLava { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert)));
+      mix-blend-mode: var(--cn-blend); opacity: var(--cn-lava); }
+    /* Small icons on a solid white square, such as the tag delete marks. Inverted white is black,
+       and screen drops black, so only the mark is left. */
+    #sidebar#sidebar .roundbox:has(.tag-box) :is(img, [class*="delete" i], [class*="remove" i]):not(:has(img)) {
+      filter: invert(var(--cn-flip)) brightness(1.3); mix-blend-mode: var(--cn-knock);
+      background-color: transparent; border-color: transparent;
+    }
+    body .menu-box li.current { border-bottom-color: var(--cn-link) !important; }
+    body :is(#header, #sidebar, #pageContent) img { mix-blend-mode: var(--cn-blend); }
     body :focus-visible { outline: 2px solid var(--cn-link); outline-offset: 2px; }
     ::selection { color: #f5f9ff; background: #315a82; -webkit-text-fill-color: #f5f9ff; }
 
@@ -179,11 +197,18 @@
     body :is(.roundbox, .bottom-links, .spoiler-content, .popup .content, .SumoSelect > .optWrapper,
         .SumoSelect > .CaptionCont, .ac_results, .state, .pagination .active, .highlight-blue,
         .ui-widget-content, .ttypography .tt, .ttypography .bordertable thead th,
-        .datatable, .datatable th, .sidebar-menu li.active, .sidebar-menu li:hover) {
+        .datatable, .sidebar-menu li.active, .sidebar-menu li:hover) {
       background: var(--cn-box) !important;
     }
-    body :is(.datatable > div[style*="background"], .datatable table, .rtable .dark, .tag-box,
-        .file .text, .status-frame-datatable, .SumoSelect .opt:hover) { background: var(--cn-bg) !important; }
+    body :is(.roundbox, .datatable) { box-shadow: var(--cn-card); }
+    /* CF's older boxes, still used by CF Analytics, fake round corners with white images. */
+    body .roundbox > :is(.roundbox-lt, .roundbox-rt, .roundbox-lb, .roundbox-rb) { background: none !important; }
+    body .roundbox:has(> .roundbox-lt) { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+    body .roundbox:has(> .roundbox-lb) { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+    body .datatable th { background: var(--cn-head) !important; }
+    body :is(.datatable > div[style*="background"], .datatable table, .file .text,
+        .status-frame-datatable) { background: var(--cn-table) !important; }
+    body :is(.rtable .dark, .tag-box, .SumoSelect .opt:hover) { background: var(--cn-zebra) !important; }
     .datatable :is(.lt,.rt,.lb,.rb,.ilt,.irt,.ilb,.irb) { background: none !important; }
     body :is(.roundbox, .rtable td, .rtable th, .sidebar-menu li, .bottom-links, .titled,
         .datatable, .datatable td, .datatable th, .bordertable, .bordertable td, .bordertable th,
@@ -215,6 +240,7 @@
       background-color: var(--cn-box) !important; color: var(--cn-fg) !important;
       border-color: var(--cn-line) !important; text-shadow: none !important;
     }
+    body :is(input[type=submit], input[type=button], button) { border: 1px solid var(--cn-line) !important; border-radius: 4px; }
     body :is(input[type=submit], button, .input-output-copier):hover { background: var(--cn-focus) !important; }
     body :is(input, select, button):disabled { opacity: .65; }
     body :is(pre, pre code, .ace-chrome, .ace-chrome .ace_scroller, .file .text pre,
@@ -322,7 +348,7 @@
     /* A thin outline keeps the line readable on a band of its own color. */
     .cn-graph .cn-case { fill: var(--cn-bg); stroke: var(--cn-bg); stroke-width: 0; }
     .cn-graph .cn-case .cn-path { stroke-width: 4.6; }
-    .cn-graph .cn-peak { fill: var(--cn-fg); font-weight: 700; paint-order: stroke; stroke: var(--cn-bg); stroke-width: 3px; stroke-linejoin: round; }
+    .cn-graph .cn-peak { fill: var(--cn-fg); font-size: 12px; paint-order: stroke; stroke: var(--cn-bg); stroke-width: 2.5px; stroke-linejoin: round; }
     .cn-graph .cn-hint { opacity: 0; transition: opacity .15s; }
     .cn-graph:is(:hover,:focus-visible) .cn-hint { opacity: 1; }
     .cn-graph .cn-drag { fill: var(--cn-link); fill-opacity: .18; }
@@ -359,21 +385,27 @@
     ${logo} { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
     #header img.cn-logo { content: var(--cn-logo-mode,var(--cn-logo)); filter: none; opacity: 1; }
     /* The notice flyout owns its display, positioning and open/closed state. */
-    #header :is(.cn-notice, .cn-bell, [class*="notification" i], [id*="notification" i]),
-    #header :is(div, span, td, table, a):has(> .cn-notice):not(.lang-chooser),
-    #header .lang-chooser :is(td,table,div,span):has(.cn-notice),
-    #header .lang-chooser :is([bgcolor],[style*="background" i]):not(img) {
+    #header :is([class*="notification" i], [id*="notification" i]),
+    #header .lang-chooser :is([bgcolor],[style*="background" i]) {
       background-color: var(--cn-box) !important; color: var(--cn-sub) !important;
       border-color: var(--cn-line) !important; box-shadow: none !important;
     }
+    /* These sit on the page itself. Page color, not transparent, in case one is inside the flyout. */
+    #header#header :is(.cn-notice, .cn-bell),
+    #header#header :is(div, span, td, table, a):has(> .cn-notice):not(.lang-chooser),
+    #header#header .lang-chooser :is(td,table,div,span):has(.cn-notice) {
+      background-color: var(--cn-bg) !important; color: var(--cn-sub) !important;
+      border-color: transparent !important; box-shadow: none !important;
+    }
+    /* A background on the image itself would be inverted along with it. */
+    #header#header#header img { background: none !important; border-color: transparent !important; }
     #header .cn-notice, #header :is(div,span,td,table,a):has(> .cn-notice):not(.lang-chooser) {
       background-image: none !important;
     }
     #header .cn-notice :is(span, b, a) { background: transparent !important; color: inherit !important; }
     #header .cn-notice a, #header a.cn-notice { color: var(--cn-link) !important; }
-    #header .cn-notice img, #header .cn-bell img, #header img.cn-bell {
-      filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert)));
-    }
+    #header .cn-notice img { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
+    #header .cn-bell img, #header img.cn-bell { filter: invert(var(--cn-invert)) brightness(var(--cn-bell)); }
     #header .cn-bell svg { color: var(--cn-fg); fill: currentColor; }
   }`);
   // Recolor only neutral pixels. Use alpha for antialiasing against the page.
@@ -499,9 +531,11 @@
 
   // Rating graph, redrawn as SVG from the data CF already loaded. Colors are CSS variables,
   // so themes apply live. Hover: nearest contest. Click: pin. Drag: zoom. Double-click: reset.
-  // Each band is [lowest rating, color, strength], scaled by the theme's --cn-tint.
-  const bands = [[-1e4,'gray',.1],[1200,'green',.14],[1400,'cyan',.14],[1600,'blue',.15],[1900,'violet',.15],
-    [2100,'orange',.13],[2300,'orange',.18],[2400,'red',.14],[2600,'red',.19],[3000,'lgm',.15]];
+  // [lowest rating, rank, band color, opacity]. Bands get purer hues than the rank text,
+  // so neighbors such as pupil and specialist stay distinct. --cn-tint softens them on light themes.
+  const bands = [[-1e4,'gray','#a3b0c0',.38],[1200,'green','#4bdc3a',.52],[1400,'cyan','#14d2f5',.54],
+    [1600,'blue','#5585ff',.62],[1900,'violet','#be66ff',.56],[2100,'orange','#ff9630',.48],[2300,'orange','#ffb41f',.8],
+    [2400,'red','#ff5c69',.54],[2600,'red','#ff2438',.72],[3000,'lgm','url(#cn-sky)',.52]];
   const bandAt = rating => bands.findLast(([from]) => rating >= from)[1];
   const bandColor = name => name === 'lgm' ? 'url(#cn-sky)' : `var(--cn-${name})`;
   function ratingGraph(box) {
@@ -529,7 +563,7 @@
       X = t => L + wide*(t-x0)/(x1-x0);
       Y = v => T + tall*(hi+room-v)/(hi-lo+2*room);
       const inside = v => Math.max(T,Math.min(H-B,Y(v)));
-      const stripes = bands.map(([from,name,tint],i) => ({from,name,tint,
+      const stripes = bands.map(([from,name,fill,tint],i) => ({from,name,fill,tint,
         top:inside(bands[i+1]?.[0] ?? 1e5), end:inside(from)})).filter(s => s.end > s.top);
       const sky = stripes.find(s => s.name === 'lgm');
 
@@ -564,7 +598,7 @@
             ${stripes.toReversed().map(s => [s.top,s.end].map(y => `<stop offset="${(y-T)/tall}" style="${s === sky ?
               'stop-opacity:0' : 'stop-color:'+bandColor(s.name)}"/>`).join('')).join('')}</linearGradient></defs>
         ${stripes.map(s => `<rect x="${L}" y="${s.top}" width="${wide}" height="${s.end-s.top}"
-          style="fill:${bandColor(s.name)};fill-opacity:calc(var(--cn-tint)*${s.tint})"/>`).join('')}
+          style="fill:${s.fill};fill-opacity:calc(var(--cn-tint)*${s.tint})"/>`).join('')}
         ${labels}
         <g class="cn-case" clip-path="url(#cn-plot)"><path class="cn-path" d="${line}"/>${shown.map(r =>
           `<circle cx="${X(r[0])}" cy="${Y(r[1])}" r="${size+1.3}"/>`).join('')}</g>
