@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.3.0
+// @version      2.3.2
 // @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
 // @match        *://*.codeforces.com/*
 // @match        *://*.codeforc.es/*
@@ -80,7 +80,7 @@
       type:readable(day?'#854700':'#efbd81'),lit:readable(day?'#164fa2':'#9dc4ff'),
       scheme:day?'light':'dark', invert:day?'0':'.9', shade:day?'1':'.86',
       'logo-mode':day?'normal':'initial',shadow:day?'none':'0 1px 2px #0009',
-      'score-l':day?'21%':'70%', 'glow':day?'.88':'1.04', 'glow-peak':day?'.97':'1.14',
+      'score-l':day?'21%':'70%', 'glow':day?'.88':'1.04', 'glow-peak':day?'.97':'1.14', tint:day?'1.5':'3',
       'gradient-filter':day?'brightness(.46)':'none', empty:blend(bg,fg,.145)};
     const colors = day
       ? [fg,'#555c6c','#087524','#007778','#153ec6','#8a25a9','#ad5000','#d00016','#804304']
@@ -317,9 +317,12 @@
     .cn-graph[hidden], .cn-tip[hidden] { display: none; }
     .cn-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
     .cn-graph text { fill: var(--cn-sub); }
-    .cn-graph .cn-grid { stroke: var(--cn-line); stroke-opacity: .55; }
+    .cn-graph .cn-grid { stroke: var(--cn-fg); stroke-opacity: .13; }
     .cn-graph .cn-path { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
-    .cn-graph .cn-peak { fill: var(--cn-fg); font-weight: 700; }
+    /* A thin outline keeps the line readable on a band of its own color. */
+    .cn-graph .cn-case { fill: var(--cn-bg); stroke: var(--cn-bg); stroke-width: 0; }
+    .cn-graph .cn-case .cn-path { stroke-width: 4.6; }
+    .cn-graph .cn-peak { fill: var(--cn-fg); font-weight: 700; paint-order: stroke; stroke: var(--cn-bg); stroke-width: 3px; stroke-linejoin: round; }
     .cn-graph .cn-hint { opacity: 0; transition: opacity .15s; }
     .cn-graph:is(:hover,:focus-visible) .cn-hint { opacity: 1; }
     .cn-graph .cn-drag { fill: var(--cn-link); fill-opacity: .18; }
@@ -330,7 +333,7 @@
       background: var(--cn-box); color: var(--cn-sub); border: 1px solid var(--cn-line); border-radius: 7px;
       box-shadow: 0 4px 16px #0005; }
     .cn-tip.cn-pinned { pointer-events: auto; cursor: auto; user-select: text; border-color: var(--cn-link); }
-    .cn-tip b { font-size: 16px; } .cn-tip i { font-style: normal; font-weight: 700; margin: 0 5px; }
+    .cn-tip b { font-size: 16px; } .cn-tip i { font-style: normal; font-weight: 700; margin: 0 1px; }
     .cn-tip .cn-lgm { background: linear-gradient(90deg, var(--cn-spectrum)); -webkit-background-clip: text;
       background-clip: text; color: transparent !important; }
     .cn-tip .cn-title { text-transform: capitalize; }
@@ -496,9 +499,9 @@
 
   // Rating graph, redrawn as SVG from the data CF already loaded. Colors are CSS variables,
   // so themes apply live. Hover: nearest contest. Click: pin. Drag: zoom. Double-click: reset.
-  // Each band is [lowest rating, color, tint %].
-  const bands = [[-1e4,'gray',10],[1200,'green',12],[1400,'cyan',12],[1600,'blue',14],[1900,'violet',14],
-    [2100,'orange',10],[2300,'orange',17],[2400,'red',12],[2600,'red',17],[3000,'lgm',0]];
+  // Each band is [lowest rating, color, strength], scaled by the theme's --cn-tint.
+  const bands = [[-1e4,'gray',.1],[1200,'green',.14],[1400,'cyan',.14],[1600,'blue',.15],[1900,'violet',.15],
+    [2100,'orange',.13],[2300,'orange',.18],[2400,'red',.14],[2600,'red',.19],[3000,'lgm',.15]];
   const bandAt = rating => bands.findLast(([from]) => rating >= from)[1];
   const bandColor = name => name === 'lgm' ? 'url(#cn-sky)' : `var(--cn-${name})`;
   function ratingGraph(box) {
@@ -511,7 +514,7 @@
     host.tabIndex = 0;
     host.setAttribute('role','group');
     host.setAttribute('aria-label','Rating graph. Use the arrow keys to step through contests.');
-    host.innerHTML = `<svg></svg><div class="cn-tip" role="status" hidden><b></b><i></i><span class="cn-title"></span>
+    host.innerHTML = `<svg></svg><div class="cn-tip" role="status" hidden><b></b> <i></i> <span class="cn-title"></span>
       <a class="cn-round"></a><span class="cn-place"></span> · <a class="cn-date"></a> · <a class="cn-share">Share</a></div>`;
     const svg = host.firstChild, tip = host.lastChild, $ = s => host.querySelector(s);
     let rows = [], unrated = new Set(), full, view, X, Y, at = null, pinned = false, drag = null;
@@ -560,9 +563,11 @@
           <linearGradient id="cn-rise" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${T}" y2="${H-B}">
             ${stripes.toReversed().map(s => [s.top,s.end].map(y => `<stop offset="${(y-T)/tall}" style="${s === sky ?
               'stop-opacity:0' : 'stop-color:'+bandColor(s.name)}"/>`).join('')).join('')}</linearGradient></defs>
-        ${stripes.map(s => `<rect x="${L}" y="${s.top}" width="${wide}" height="${s.end-s.top}" style="${s === sky ?
-          'fill:url(#cn-sky);fill-opacity:.15' : `fill:color-mix(in srgb,var(--cn-${s.name}) ${s.tint}%,var(--cn-box))`}"/>`).join('')}
+        ${stripes.map(s => `<rect x="${L}" y="${s.top}" width="${wide}" height="${s.end-s.top}"
+          style="fill:${bandColor(s.name)};fill-opacity:calc(var(--cn-tint)*${s.tint})"/>`).join('')}
         ${labels}
+        <g class="cn-case" clip-path="url(#cn-plot)"><path class="cn-path" d="${line}"/>${shown.map(r =>
+          `<circle cx="${X(r[0])}" cy="${Y(r[1])}" r="${size+1.3}"/>`).join('')}</g>
         <g clip-path="url(#cn-plot)"><path class="cn-path" d="${line}" stroke="url(#cn-rise)"/>
           <path class="cn-path" d="${line}" stroke="url(#cn-sky)" clip-path="url(#cn-high)"/></g>
         ${dots}
@@ -662,15 +667,19 @@
       if (rows[next] && rows[next][0] >= view[0] && rows[next][0] <= view[1]) { pinned = true; point(next); }
     });
 
+    // Copy plain values by index. Firefox forbids page arrays from calling the script's functions.
+    const own = list => Array.from({length:list.length},(_,i) => list[i]);
     function sync() {
       let series = [];
-      try { series = [...page.jQuery(box).data('plot').getData()]; } catch { /* Not plotted yet. */ }
+      try {
+        series = own(page.jQuery(box).data('plot').getData()).map(s => ({label:s.label,data:own(s.data).map(own)}));
+      } catch { /* Not plotted yet. */ }
       const named = series.filter(s => s.label && s.data.length);
       const usable = named.length === 1 && named[0].data.every(r => r.length > 8 && r[0] > 0 && Number.isFinite(r[1]));
       host.hidden = !usable;
       box.classList.toggle('cn-off',usable);
       if (!usable) return;
-      rows = [...named[0].data].sort((a,b) => a[0]-b[0]);
+      rows = named[0].data.sort((a,b) => a[0]-b[0]);
       // "All" adds a second series with the unrated contests, marked by contest -1.
       unrated = new Set(series.filter(s => !s.label).flatMap(s => s.data.filter(r => r[2] === -1).map(r => r[0])));
       const first = rows[0][0], end = rows.at(-1)[0], pad = Math.max(15*DAY,.012*(end-first));
