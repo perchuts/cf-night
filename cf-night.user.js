@@ -1,0 +1,871 @@
+// ==UserScript==
+// @name         CF Night
+// @namespace    local.perchuts.cf-night
+// @version      2.2.0
+// @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
+// @match        *://*.codeforces.com/*
+// @match        *://*.codeforc.es/*
+// @run-at       document-start
+// @noframes
+// @grant        GM_addStyle
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
+// @connect      127.0.0.1
+// @grant        GM_registerMenuCommand
+// @grant        GM_setClipboard
+// ==/UserScript==
+
+(() => {
+  'use strict';
+  // Alt+click a handle or a contest clock to edit its colors. No extra page buttons.
+  // Alt+N: gitgud note on this problem. Alt+Shift+N: live round. Ctrl+Enter: save.
+  // The optional helper only receives a request when you explicitly pair or save.
+  const followSystem = false;  // true restores the system preference from the old setup
+  const path = location.pathname.replace(/\/+$/, '');
+  // Page, text, link, and syntax accent. Background doubles as the saved preset ID.
+  const themes = {
+    Charcoal:  ['#22272e','#cfd8e2','#82c1ff','#ff939f'],
+    Dracula:   ['#282a36','#f8f8f2','#bd93f9','#ff79c6'],
+    Midnight:  ['#101726','#d5dff0','#78dbf5','#ee9aff'],
+    Pine:      ['#10241f','#daeae2','#6ee4b9','#ffbb83'],
+    Ember:     ['#251a19','#f4e2d2','#ffb46a','#ff8898'],
+    Aubergine: ['#24192f','#ece1fa','#e9a4ff','#85deee'],
+    Abyss:     ['#071620','#d6ecf3','#57d4ff','#9ff2c3'],
+    Paper:     ['#fcf4df','#392f25','#864319','#8f294a'],
+    Porcelain: ['#f4f8ff','#1c2d46','#1554a1','#6532a6'],
+    Sage:      ['#eef6eb','#20372d','#016356','#754506'],
+    Wisteria:  ['#f6f1fc','#312944','#6935a0','#a32669'],
+  };
+  const isColor = s => typeof s === 'string' && /^#[\da-f]{6}$/i.test(s);
+  let theme = GM_getValue('theme', themes.Charcoal[0]);
+
+  function light(hex) {
+    const [r,g,b] = [1,3,5].map(i => {
+      const v = parseInt(hex.slice(i,i+2),16)/255;
+      return v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4;
+    });
+    return .2126*r + .7152*g + .0722*b;
+  }
+  const ranks = ['black','gray','green','cyan','blue','violet','orange','red','admin'];
+  function palette(input) {
+    const base = isColor(input) ? input.toLowerCase() : themes.Charcoal[0];
+    const day = light(base) >= .38;
+    const [,fg,accent,keyword] = Object.values(themes).find(([bg]) => bg === base)
+      || (day ? themes.Porcelain : themes.Charcoal);
+    const ink = day ? '#000000' : '#ffffff';
+    const paper = day ? '#ffffff' : '#000000';
+    let bg = base;
+    while (day ? light(bg) < .72 : light(bg) > .028) bg = blend(bg,paper,.06);
+    const box = blend(bg,ink,.055), band = blend(bg,ink,.033), deep = blend(bg,paper,.2);
+    const pass = blend(bg,'#0cbb50',.135), fail = blend(bg,'#f04163',.13);
+    const hover = blend(bg,accent,.12), focus = blend(bg,accent,.16);
+    // Compare against the least favorable surface, including selected and solved rows.
+    const edge = (day ? Math.min : Math.max)(...[bg,box,band,deep,pass,fail,hover,focus].map(light));
+    function readable(color, surface = edge) {
+      const target = day ? (surface+.05)/4.5 : (surface+.05)*4.5;
+      for (let i=0; i<50; i++) {
+        if (day ? light(color)+.05 <= target : light(color)+.05 >= target) return color;
+        color = blend(color,ink,.04);
+      }
+      return ink;
+    }
+    const p = {bg,box,band,deep,pass,fail,hover,focus,fg:readable(fg),
+      line:blend(bg,fg,.25),sub:readable(blend(bg,fg,.78)),math:blend(fg,ink,.48),
+      link:readable(accent),visited:readable(blend(accent,day?'#741b84':'#e3b7ff',.55)),
+      ok:readable(day?'#00702b':'#39ef63'),bad:readable(day?'#bc1642':'#ff8095'),
+      keyword:readable(keyword),str:readable(day?'#087044':'#9cd8b3'),
+      type:readable(day?'#854700':'#efbd81'),lit:readable(day?'#164fa2':'#9dc4ff'),
+      scheme:day?'light':'dark', invert:day?'0':'.9', shade:day?'1':'.86',
+      'logo-mode':day?'normal':'initial',shadow:day?'none':'0 1px 2px #0009',
+      'score-l':day?'21%':'70%', 'glow':day?'.88':'1.04', 'glow-peak':day?'.97':'1.14',
+      'gradient-filter':day?'brightness(.46)':'none', empty:blend(bg,fg,.145)};
+    const colors = day
+      ? [fg,'#555c6c','#087524','#007778','#153ec6','#8a25a9','#ad5000','#d00016',fg]
+      : [fg,'#acb7c4','#68d88b','#45d6cf','#82a5ff','#d293ff','#ffae30','#ff1d32','#e4ebf5'];
+    ranks.forEach((rank,i) => { p[rank] = readable(colors[i]); });
+    // Keep the GM red saturated where the surface permits it.
+    p['red-tint'] = p.red;
+    p['red-box'] = readable(colors[7],light(box));
+    p.red = readable(colors[7],light(bg));
+    const rainbow = ['#ff414b','#ff9234','#ffd719','#6fea39','#20ee71','#20eed0',
+                     '#19dbff','#499fff','#7363ff','#b056ff','#ff54ee','#ff52a4','#ff414b'];
+    p.spectrum = rainbow.map(c => readable(c)).join(',');
+    return p;
+  }
+  function themeCSS(color) {
+    return Object.entries(palette(color)).map(([k,v]) => `--cn-${k}:${v};`).join('');
+  }
+
+  const logo = '#header img[alt="Codeforces" i], #header img[src*="codeforces-logo" i]';
+
+  // Paint before the page loads. Keep CF's layout, native links, copy targets and form controls.
+  GM_addStyle(`@media ${followSystem ? 'screen and (prefers-color-scheme: dark)' : 'screen'} {
+    :root {
+      ${themeCSS(theme)} --cn-rank: var(--cn-ok);
+      color-scheme: var(--cn-scheme) !important; accent-color: var(--cn-link);
+      background: var(--cn-bg) !important; scrollbar-color: var(--cn-line) var(--cn-bg);
+    }
+    html body, html #body { background: transparent !important; color: var(--cn-fg) !important; }
+    body :is(#pageContent, .title, .roundbox, .info, .ttypography, .problem-statement,
+        .ttypography :is(h1,h2,h3,h4,h5,h6), table, .setting-name, .popup .content,
+        .comments label, .comments .comment-content, .contest-state-phase) { color: var(--cn-fg) !important; }
+    body :is(.notice, .lang-chooser, #footer, .cell-time, .small, .smaller, .flot-text,
+        .legendLabel, .format-humantime, .userbox [style*="#777"], .tag-box,
+        ._UserActivityFrame_counterDescription) { color: var(--cn-sub) !important; }
+    /* CF gives nested quotes their own dark color. Keep the native italics. */
+    #body .ttypography blockquote, #body .ttypography blockquote :is(p,li) {
+      color: var(--cn-fg) !important;
+    }
+    /* MathJax puts glyphs several spans below the outer formula. */
+    html :is(body,#body) :is(.MathJax, .MathJax_Display, .MathJax_CHTML, .MathJax_SVG, .MathJax_Preview,
+        mjx-container, .katex, .tex-span, math),
+    html :is(body,#body) :is(.MathJax, .MathJax_Display, .MathJax_CHTML, .MathJax_SVG, .MathJax_Preview,
+        mjx-container, .katex, .tex-span, math) * {
+      color: var(--cn-math) !important; -webkit-text-fill-color: currentColor !important;
+    }
+    :is(.MathJax_SVG, mjx-container) svg :is(g, use, path, rect):not([fill="none"]) { fill: currentColor !important; }
+    :is(.MathJax_SVG, mjx-container) svg [stroke]:not([stroke="none"]) { stroke: currentColor !important; }
+    img.tex-formula, .SumoSelect > .CaptionCont > label > i, .delete-resource-link { filter: invert(var(--cn-invert)); }
+    img:is(.tex-graphics, .tex-graphic) { background-color: color-mix(in srgb, var(--cn-bg) 16%, white); }
+    .problem-statement img:not(.tex-formula) { filter: brightness(var(--cn-shade)); }
+    body a:any-link { color: var(--cn-link); }
+    body a:visited { color: var(--cn-visited); }
+    body :is(.menu-box, .second-level-menu-list, .roundbox th, .topic .title) a:not(.rated-user),
+    .roundbox .caption, .roundbox .caption a { color: var(--cn-fg) !important; }
+    body :is(.menu-box .current, .second-level-menu-list .current) a,
+    body a:hover:not(.rated-user) { color: var(--cn-math) !important; }
+    #body .datatable td a:any-link:not(.rated-user,[class*="user-"],[style*="background" i],.cn-clock),
+    #body #sidebar .sidebar-menu li a:any-link:not(.rated-user),
+    #body #sidebar .sidebar-menu li a:any-link:not(.rated-user) > span:not(.rated-user,.resource-locale),
+    #body .topic .title :is(a:not(.rated-user),a:not(.rated-user) span),
+    #body .topic a.title, #body .topic .title > span:not(.rated-user),
+    #body .ttypography a:any-link:not(.rated-user,[style*="background" i],[class*="user-"]) {
+      color: var(--cn-link) !important;
+    }
+    #body .datatable td a:visited:not(.rated-user,[class*="user-"],[style*="background" i],.cn-clock),
+    #body #sidebar .sidebar-menu li a:visited:not(.rated-user) { color: var(--cn-visited) !important; }
+    #body #sidebar .resource-locale { color: var(--cn-sub) !important; }
+    #body #sidebar .rtable:has(.contest-state-phase) :is(th,td,.dark) {
+      background: var(--cn-box) !important; color: var(--cn-fg) !important;
+    }
+    #body #sidebar .rtable:has(.contest-state-phase) :is(a,span,div,font):not(.rated-user,.cn-clock,.cn-clock *,[class*="user-"]) {
+      color: var(--cn-fg) !important;
+    }
+    #body #sidebar .rtable:has(.contest-state-phase) :is(td.dark, [class*="contest-state-"]):not(.cn-clock) {
+      background-color: var(--cn-box) !important; opacity: 1 !important;
+    }
+    #body #sidebar .rtable:has(.contest-state-phase) a:any-link:not(.rated-user,.cn-clock) { color: var(--cn-link) !important; }
+    .second-level-menu-list li.backLava { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
+    body :focus-visible { outline: 2px solid var(--cn-link); outline-offset: 2px; }
+    ::selection { color: #f5f9ff; background: #315a82; -webkit-text-fill-color: #f5f9ff; }
+
+    /* Panels, menus and tables */
+    body :is(.roundbox, .bottom-links, .spoiler-content, .popup .content, .SumoSelect > .optWrapper,
+        .SumoSelect > .CaptionCont, .ac_results, .state, .pagination .active, .highlight-blue,
+        .ui-widget-content, .ttypography .tt, .ttypography .bordertable thead th,
+        .datatable, .datatable th, .sidebar-menu li.active, .sidebar-menu li:hover) {
+      background: var(--cn-box) !important;
+    }
+    body :is(.datatable > div[style*="background"], .datatable table, .rtable .dark, .tag-box,
+        .file .text, .status-frame-datatable, .SumoSelect .opt:hover) { background: var(--cn-bg) !important; }
+    .datatable :is(.lt,.rt,.lb,.rb,.ilt,.irt,.ilb,.irb) { background: none !important; }
+    body :is(.roundbox, .rtable td, .rtable th, .sidebar-menu li, .bottom-links, .titled,
+        .datatable, .datatable td, .datatable th, .bordertable, .bordertable td, .bordertable th,
+        .sample-tests .input, .sample-tests .output, .sample-tests .title, .sample-tests pre,
+        .comment-table, .comment, .pagination span, .topic .content, .topic .meta, .ttypography .tt,
+        .spoiler-content, .file, #footer, hr, blockquote, .title-photo, .userbox, .popup .content) {
+      border-color: var(--cn-line) !important;
+    }
+    .datatable table td.dark, body .roundbox .rtable th { background-color: var(--cn-band) !important; }
+    .datatable table tr:hover > td { background-color: var(--cn-hover) !important; }
+    .datatable .highlighted-row > td, .datatable tr.highlighted-row:hover > td { background: var(--cn-focus) !important; }
+    #body .datatable tr.highlighted-row > td:first-child { border-left: 3px solid var(--cn-link) !important; }
+    .datatable .problems tr.accepted-problem > td { background-color: var(--cn-pass) !important; }
+    .datatable .problems tr.rejected-problem > td { background-color: var(--cn-fail) !important; }
+    /* Reuse the native edge. No grey border behind an extra inset stripe. */
+    #body .datatable table.problems tr:is(.accepted-problem,.rejected-problem) > td:first-child {
+      border-left: 3px solid var(--cn-ok) !important; box-shadow: none !important;
+    }
+    #body .datatable table.problems tr.rejected-problem > td:first-child { border-left-color: var(--cn-bad) !important; }
+    .collapsible-topic.collapsed .collapsible-topic-options::before {
+      background-image: linear-gradient(transparent, var(--cn-bg)) !important;
+    }
+    #MathJax_Message, .jGrowl-notification, .ac_over, .alert, .alert-info {
+      background: var(--cn-box) !important; color: var(--cn-fg) !important; text-shadow: none !important;
+    }
+
+    /* Native input, samples and source views */
+    body :is(input:not([type=image]), select, textarea, button, .input-output-copier, .markItUpEditor) {
+      background-color: var(--cn-box) !important; color: var(--cn-fg) !important;
+      border-color: var(--cn-line) !important; text-shadow: none !important;
+    }
+    body :is(input[type=submit], button, .input-output-copier):hover { background: var(--cn-focus) !important; }
+    body :is(input, select, button):disabled { opacity: .65; }
+    body :is(pre, pre code, .ace-chrome, .ace-chrome .ace_scroller, .file .text pre,
+        .ttypography code, .problem-statement .sample-tests pre, .source-popup pre) {
+      background: var(--cn-deep) !important; color: var(--cn-fg) !important;
+    }
+    .ttypography pre, .source-popup pre, #program-source-text {
+      font-family: 'JetBrains Mono', 'DejaVu Sans Mono', monospace; line-height: 1.48;
+      tab-size: 4; overflow-x: auto; text-shadow: none !important;
+    }
+    .problem-statement .html2md-panel.input-output-copier { display: none !important; }
+    .sample-tests .test-example-line-even { background: var(--cn-band) !important; }
+    .sample-tests .test-example-line-odd { background: var(--cn-deep) !important; }
+    .sample-tests .test-example-line:is(.cn-pair,:hover), .problem-statement .darkhighlight {
+      background: var(--cn-focus) !important; box-shadow: inset 2px 0 var(--cn-link);
+    }
+    .ace-chrome .ace_gutter, .ace-chrome .ace_marker-layer .ace_active-line { background: var(--cn-band) !important; color: var(--cn-sub); }
+    .ace-chrome .ace_cursor { color: var(--cn-fg); }
+    .ttypography pre:not(.sample-tests pre), .source-popup pre, pre#program-source-text {
+      padding: .85em 1em; border: 1px solid var(--cn-line) !important; border-radius: 5px;
+    }
+    pre.prettyprint li, pre .prettyprint li { background: transparent !important; }
+    .verdict-badge { background: var(--cn-band) !important; color: inherit !important; border-color: var(--cn-line) !important; }
+    body :is(.prettyprint .pln, .prettyprint .pun, .hljs, .ace-chrome .ace_identifier) { color: var(--cn-fg) !important; }
+    body :is(.prettyprint .kwd, .hljs-keyword, .ace-chrome .ace_keyword) { color: var(--cn-keyword) !important; }
+    body :is(.prettyprint .str, .hljs-string, .ace-chrome .ace_string) { color: var(--cn-str) !important; }
+    body :is(.prettyprint .com, .hljs-comment, .ace-chrome .ace_comment) { color: var(--cn-sub) !important; }
+    body :is(.prettyprint .typ, .prettyprint .dec, .hljs-type, .ace-chrome .ace_storage) { color: var(--cn-type) !important; }
+    body :is(.prettyprint .lit, .hljs-number, .ace-chrome .ace_constant) { color: var(--cn-lit) !important; }
+    #body .topic-rating[data-rawrating="0"], #body .commentRating > span[style*="gray" i] { color: var(--cn-sub) !important; }
+    /* Blog scores have a raw rating. Comment scores carry an inline color. */
+    #body .topic-rating[data-rawrating]:not([data-rawrating^="-"],[data-rawrating="0"],[data-rawrating=""]),
+    #body :is(.topic-rating,.commentRating,.commentRating > span)[style*="green" i],
+    body :is(.verdict-accepted, .verdict-accepted-challenged, .verdict-successful-challenge,
+        .cell-passed-system-test, .cell-accepted, .cell-solved, .cell-pretest-passed, .positive) { color: var(--cn-ok) !important; }
+    #body .topic-rating[data-rawrating^="-"],
+    #body :is(.topic-rating,.commentRating,.commentRating > span)[style*="red" i],
+    body :is(.verdict-failed, .verdict-challenged, .verdict-rejected, .verdict-unsuccessful-challenge,
+        .cell-rejected, .cell-failed, .negative, .error, .error-message) { color: var(--cn-bad) !important; }
+    body :is(.verdict-waiting, .verdict-challenging, .cell-pending) { color: var(--cn-type) !important; }
+    .standings td [data-cn-score] { color: var(--cn-score) !important; }
+
+    :is(.roundbox, .datatable, .menu-box) { --cn-red: var(--cn-red-box); }
+    .datatable tr:is(:hover,.highlighted-row,.accepted-problem,.rejected-problem) { --cn-red: var(--cn-red-tint); }
+    /* The site's rank classes also work for handles inserted after page load. */
+    ${ranks.map(rank => `
+    body .user-${rank}, body a.user-${rank}:any-link { color: var(--cn-${rank}) !important; }
+    #pageContent:has(.userbox h1 .user-${rank}) { --cn-rank: var(--cn-${rank}); }`).join('')}
+    body .user-red:not(.user-legendary) { text-shadow: var(--cn-shadow); }
+    @keyframes cn-flow { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+    @keyframes cn-glow {
+      0%,100% { filter: brightness(var(--cn-glow)) saturate(1.1); text-shadow: 0 0 1px #fff3, 0 0 4px #78b4ff24; }
+      50% { filter: brightness(var(--cn-glow-peak)) saturate(1.22); text-shadow: 0 0 2px #ffffff47, 0 0 6px #b478ff2e; }
+    }
+    @supports ((background-clip: text) or (-webkit-background-clip: text)) {
+      body .user-legendary {
+        background-image: linear-gradient(90deg, var(--cn-spectrum)) !important;
+        background-size: 200% 100% !important; background-repeat: repeat-x !important;
+        -webkit-background-clip: text !important; background-clip: text !important;
+        font-weight: 800 !important;
+        animation: cn-flow 4.6s linear infinite, cn-glow 2.4s ease-in-out infinite !important;
+      }
+      body .user-legendary, body .user-legendary::first-letter, .user-legendary .legendary-user-first-letter {
+        color: transparent !important; -webkit-text-fill-color: transparent !important;
+      }
+      .user-legendary .legendary-user-first-letter { display: inline !important; float: none !important; }
+      body .user-legendary:hover { filter: brightness(var(--cn-glow-peak)) saturate(1.3) !important; text-decoration: none !important; }
+      @media (prefers-reduced-motion: reduce) { body .user-legendary { animation: none !important; } }
+      @media (forced-colors: active) {
+        body .user-legendary, .user-legendary .legendary-user-first-letter, body .user-legendary::first-letter {
+          color: LinkText !important; -webkit-text-fill-color: currentColor !important; animation: none !important;
+        }
+      }
+    }
+
+    @property --cn-rank { syntax: "<color>"; inherits: true; initial-value: #39ef63; }
+    /* Profile signature. Preserve the four activity levels even on a rainbow profile. */
+    #pageContent:has(.userbox h1 .user-legendary) { --cn-rank: var(--cn-violet); }
+    #pageContent .roundbox:has(> .userbox) {
+      background: linear-gradient(112deg, color-mix(in srgb, var(--cn-rank) 9%, var(--cn-box)), var(--cn-box) 65%) !important;
+      box-shadow: inset 3px 0 var(--cn-rank);
+    }
+    #usersRatingGraphPlaceholder .flot-base { filter: brightness(var(--cn-shade)); }
+    #usersRatingGraphPlaceholder .legend > div { background: var(--cn-box) !important; }
+    .userActivityRoundBox text { fill: var(--cn-sub) !important; }
+    .userActivityRoundBox rect.day { rx: 2px; }
+    /* A static spectrum by week for LGMs, with violet as a fallback. */
+    @supports (width: calc(sibling-index() * 1px)) {
+      #pageContent:has(.userbox h1 .user-legendary) .userActivityRoundBox svg > g > g {
+        --cn-rank: oklch(79% .14 calc(15 + sibling-index() * 6.6));
+      }
+    }
+    .userActivityRoundBox rect.day[fill="#ebedf0" i] { fill: var(--cn-empty); }
+    .userActivityRoundBox rect.day[fill="#91da9e" i] { fill: color-mix(in srgb, var(--cn-rank) 30%, var(--cn-bg)); }
+    .userActivityRoundBox rect.day[fill="#40c463" i] { fill: color-mix(in srgb, var(--cn-rank) 53%, var(--cn-bg)); }
+    .userActivityRoundBox rect.day[fill="#30a14e" i] { fill: color-mix(in srgb, var(--cn-rank) 76%, var(--cn-bg)); }
+    .userActivityRoundBox rect.day[fill="#216e39" i] { fill: var(--cn-rank); }
+    .userActivityRoundBox rect.day:hover { stroke: var(--cn-fg); }
+
+    /* Dark logo fallback is ready while the image decodes, including on mirrors. */
+    ${logo} { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
+    #header img.cn-logo { content: var(--cn-logo-mode,var(--cn-logo)); filter: none; opacity: 1; }
+    /* The notice flyout owns its display, positioning and open/closed state. */
+    #header :is(.cn-notice, .cn-bell, [class*="notification" i], [id*="notification" i]),
+    #header :is(div, span, td, table, a):has(> .cn-notice):not(.lang-chooser),
+    #header .lang-chooser :is(td,table,div,span):has(.cn-notice),
+    #header .lang-chooser :is([bgcolor],[style*="background" i]):not(img) {
+      background-color: var(--cn-box) !important; color: var(--cn-sub) !important;
+      border-color: var(--cn-line) !important; box-shadow: none !important;
+    }
+    #header .cn-notice, #header :is(div,span,td,table,a):has(> .cn-notice):not(.lang-chooser) {
+      background-image: none !important;
+    }
+    #header .cn-notice :is(span, b, a) { background: transparent !important; color: inherit !important; }
+    #header .cn-notice a, #header a.cn-notice { color: var(--cn-link) !important; }
+    #header .cn-notice img, #header .cn-bell img, #header img.cn-bell {
+      filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert)));
+    }
+    #header .cn-bell svg { color: var(--cn-fg); fill: currentColor; }
+  }`);
+  // Recolor only neutral pixels. Use alpha for antialiasing against the page.
+  function recolor(img) {
+    if (!img.naturalWidth || img.naturalWidth < 200 || img.naturalHeight < 36) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    try {
+      ctx.drawImage(img, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = pixels.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i+1], b = d[i+2];
+        const hi = Math.max(r, g, b);
+        if (hi && Math.min(r, g, b) <= .82 * hi) continue;
+        const y = .2126*r + .7152*g + .0722*b;
+        d[i+3] *= y > 245 ? 0 : 1 - y/255;
+        d[i] = 201; d[i+1] = 209; d[i+2] = 217;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      img.style.setProperty('--cn-logo', `url("${canvas.toDataURL()}")`);
+      img.classList.add('cn-logo');
+    } catch { /* A cross-origin logo keeps its CSS filter. */ }
+  }
+
+  function headerFixes(header) {
+    const fix = () => {
+      // Prefer explicit labels. An older header used an unlabelled icon next to the language flags.
+      const notices = new Set(), bells = new Set();
+      for (const el of header.querySelectorAll('a, span, div, img, svg, i, button')) {
+        const label = [el.id, el.classList.value, el.getAttribute('src'), el.getAttribute('href'),
+          el.getAttribute('title'), el.getAttribute('alt')].join(' ').replace(/cn-(bell|notice)/g, '');
+        const target = el.closest('a, button') || el;
+        if (target.matches('.lang-chooser, .rated-user, a[href*="/profile/"]')) continue;
+        const badge = /\/messages?(?:[/?#\s]|$)/i.test(label) ||
+          [...el.childNodes].some(n => n.nodeType === 3 && /^(You have\b|Wow\b)/i.test(n.textContent.trim()));
+        if (badge && !target.querySelector('.lang-chooser, .rated-user')) notices.add(target);
+        if ((el.matches('img, svg, i, button, a') || el.getAttribute('src')) &&
+            /bell|notif(?:y|ication)/i.test(label) && !target.querySelector('.rated-user')) bells.add(target);
+      }
+      if (!bells.size) {
+        const icon = [...header.querySelectorAll('img')].find(img => {
+          if (/flag|\b(?:gb|ru|en)\b|english|russian/i.test([img.src,img.alt,img.title,img.className].join(' '))) return false;
+          const r = img.getBoundingClientRect();
+          return r.width >= 10 && r.width <= 32 && r.height >= 10 && r.height <= 32 &&
+            r.left >= innerWidth * .55 && r.top >= 0 && r.top <= 80 && !img.closest('a[href*="/profile/"]');
+        });
+        if (icon) bells.add(icon.closest('a') || icon);
+      }
+      for (const [name, targets] of [['cn-notice', notices], ['cn-bell', bells]]) {
+        for (const el of header.querySelectorAll('.' + name)) if (!targets.has(el)) el.classList.remove(name);
+        for (const el of targets) el.classList.add(name);
+      }
+    };
+    const fixLogo = img => {
+      if (!img.matches(logo) && (img.naturalWidth < 250 || img.naturalHeight < 40)) return;
+      img.classList.remove('cn-logo');
+      if (img.complete) recolor(img);
+    };
+    header.querySelectorAll('img').forEach(fixLogo);
+    header.addEventListener('load', e => { if (e.target instanceof HTMLImageElement) { fixLogo(e.target); fix(); } }, true);
+    fix();
+    new MutationObserver(fix).observe(header, {childList:true, subtree:true, characterData:true,
+      attributes:true, attributeFilter:['href','title','alt','src']});
+  }
+
+  // One sample-test can contain several input/output pairs, each starting again at case 1.
+  function pairSamples() {
+    let active = [];
+    const clear = () => { for (const line of active) line.classList.remove('cn-pair'); active = []; };
+    for (const sample of document.querySelectorAll('.sample-test')) {
+      sample.addEventListener('pointerover', e => {
+        clear();
+        const line = e.target.closest('.test-example-line');
+        const key = line && [...line.classList].find(c => /^test-example-line-\d+$/.test(c));
+        if (!key) return;
+        const block = line.closest('.input, .output');
+        if (!block) return;
+        const input = block.matches('.input') ? block : block.previousElementSibling;
+        const output = input?.nextElementSibling;
+        if (!input?.matches('.input') || !output?.matches('.output')) return;
+        active = [...input.querySelectorAll('.' + key), ...output.querySelectorAll('.' + key)];
+        for (const el of active) el.classList.add('cn-pair');
+      });
+      sample.addEventListener('pointerleave', clear);
+    }
+  }
+
+  // Color positive CF scores by fraction of the column maximum. Ignore ICPC +/− cells.
+  function standings(table) {
+    const paint = () => {
+      const columns = [...table.querySelectorAll('th')].flatMap(th => {
+        const max = Number(th.querySelector('span.small, span[title]')?.textContent);
+        return max > 0 && th.querySelector('a[href*="/problem/"]') ? [[th.cellIndex, max]] : [];
+      });
+      if (!columns.length) return;
+      for (const tr of table.rows) {
+        if (tr.matches('.standingsStatisticsRow')) continue;
+        for (const [i, max] of columns) {
+          const cell = tr.cells[i]?.querySelector('span:first-of-type');
+          if (!cell || !cell.closest('td[problemid]')) continue;
+          const points = cell.textContent.trim();
+          if (!/^\d+(?:\.\d+)?$/.test(points) || +points <= 0) {
+            cell.removeAttribute('data-cn-score');
+            continue;
+          }
+          const f = Math.min(1, points / max);
+          const hue = f < .7 ? 5 + 60*f : 47 + 310*(f - .7);
+          cell.dataset.cnScore = '';
+          cell.style.setProperty('--cn-score', `hsl(${Math.round(hue)} 82% var(--cn-score-l))`);
+        }
+      }
+    };
+    paint();
+    let frame;
+    new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(paint);
+    }).observe(table, {childList:true, characterData:true, subtree:true});
+  }
+
+  // Only validated handles and hex colors are interpolated into CSS.
+  const isHandle = s => /^[a-z0-9_.-]{1,64}$/i.test(s);
+  const initialTime = {a:'#66efc1', b:'#73bfff', hotA:'#ffce64', hotB:'#ff637d', minutes:30};
+  const initialName = {a:'#72dffc', b:'#db98ff', flow:true};
+  let clock = GM_getValue('clock', initialTime);
+  let names = new Map(GM_getValue('handles', []));
+  const contestPage = /^\/(?:group\/[^/]+\/)?(?:contest|gym)\/\d+(?:\/|$)/.test(path);
+  const clockSelector = '.countdown, .contest-countdown, #time-left, #contest-time-left, .contest-time-left, #timebox';
+  let custom;
+  function colors() {
+    if (!custom) {
+      custom = document.createElement('style');
+      (document.head || document.documentElement).append(custom);
+    }
+    const rules = [];
+    for (const [name, c] of names) {
+      if (!isHandle(name) || !isColor(c.a) || !isColor(c.b)) continue;
+      const p = '/profile/' + name;
+      const sel = `a.rated-user:is([href$="${p}" i],[href$="${p}/" i],[href*="${p}?" i],[href*="${p}#" i])`;
+      rules.push(`
+        body ${sel} {
+          filter: var(--cn-gradient-filter) !important;
+          background-image: linear-gradient(90deg, ${c.a}, ${c.b}${c.flow ? ', '+c.a : ''}) !important;
+          background-size: ${c.flow ? '200%' : '100%'} 100% !important; background-repeat: repeat-x !important;
+          -webkit-background-clip: text !important; background-clip: text !important;
+          color: transparent !important; -webkit-text-fill-color: transparent !important;
+          text-shadow: none !important; animation: ${c.flow ? 'cn-flow 5s linear infinite' : 'none'} !important;
+          font-weight: 750 !important;
+        }
+        body ${sel} .legendary-user-first-letter { -webkit-text-fill-color: transparent !important; }
+        @media (prefers-reduced-motion:reduce) { body ${sel} { animation:none !important; } }
+      `);
+    }
+    custom.textContent = `@media screen and (forced-colors:none)${followSystem ? ' and (prefers-color-scheme:dark)' : ''} {
+      :root { ${themeCSS(theme)} }
+      @supports ((background-clip:text) or (-webkit-background-clip:text)) {
+        ${rules.join('')}
+        body .cn-clock {
+          filter: var(--cn-gradient-filter);
+          display:inline-block; font-variant-numeric:tabular-nums; font-weight:750;
+          background-image:linear-gradient(90deg,var(--cn-start),var(--cn-end)) !important;
+          -webkit-background-clip:text !important; background-clip:text !important;
+        }
+        body .cn-clock, body .cn-clock * { color:transparent !important; -webkit-text-fill-color:transparent !important; }
+      }
+    }`;
+  }
+
+  function secondsLeft(text) {
+    const m = text.trim().match(/^(?:(\d{1,4}):)?([0-5]?\d):([0-5]\d)$/);
+    return m ? +(m[1] || 0)*3600 + +m[2]*60 + +m[3] : null;
+  }
+  function blend(x, y, t) {
+    return '#' + [1,3,5].map(i => {
+      const channel = color => parseInt(color.slice(i,i+2), 16);
+      return Math.round((1-t)*channel(x) + t*channel(y)).toString(16).padStart(2,'0');
+    }).join('');
+  }
+  function timerColors(seconds, c) {
+    const t = Math.max(0, Math.min(1, 1 - seconds / (60*c.minutes)));
+    return [blend(c.a,c.hotA,t), blend(c.b,c.hotB,t)];
+  }
+  function paintClocks() {
+    for (const el of document.querySelectorAll(clockSelector)) {
+      if (el.closest('.problem-statement, .ttypography, .comments')) continue;
+      const remaining = secondsLeft(el.textContent);
+      // Never replace text, intercept clock updates or touch CF's countdown logic.
+      if (remaining === null || el.querySelector(clockSelector)) {
+        el.classList.remove('cn-clock');
+        continue;
+      }
+      const [start, end] = timerColors(remaining, clock);
+      el.style.setProperty('--cn-start', start);
+      el.style.setProperty('--cn-end', end);
+      el.classList.add('cn-clock');
+    }
+  }
+  function clocks() {
+    if (!contestPage) return;
+    let pending = false;
+    const watcher = new MutationObserver(() => {
+      if (!pending) requestAnimationFrame(() => { pending = false; paintClocks(); });
+      pending = true;
+    });
+    for (const el of document.querySelectorAll(clockSelector)) {
+      watcher.observe(el.parentElement || el, {childList:true, subtree:true, characterData:true});
+    }
+    paintClocks();
+    window.addEventListener('load', paintClocks, {once:true});
+  }
+
+  // The small dialogs are created on demand. The page gets no menu, buttons or note fields.
+  function panel(title, markup) {
+    const host = document.createElement('div');
+    host.id = 'cn-editor';
+    const root = host.attachShadow({mode:'closed'});
+    root.innerHTML = `<style>
+      dialog { width:min(344px,82vw); background:var(--cn-box); color:var(--cn-fg); color-scheme:var(--cn-scheme);
+        border:1px solid var(--cn-line); border-radius:14px; padding:20px; font:14px/1.5 system-ui;
+        box-shadow:0 16px 64px #0008; }
+      dialog::backdrop { background:#0b10175c } dialog:has(#preset)::backdrop { background:transparent }
+      h2 { margin:0 0 14px; font-size:17px } p { margin:6px 0 10px; color:var(--cn-sub); font-size:13px }
+      label, footer, .line { display:flex; align-items:center; gap:9px; margin-top:10px }
+      label > span { flex:1 } footer { margin-top:17px; justify-content:flex-end }
+      input, select, button, textarea { background:var(--cn-deep); color:inherit; font:inherit;
+        border:1px solid var(--cn-line); border-radius:6px; padding:6px 9px; box-sizing:border-box; min-width:0 }
+      textarea { width:100%; resize:vertical } input[type=number] { width:85px }
+      button, input[type=color] { cursor:pointer } input[type=color] { padding:1px 3px; width:54px; height:32px }
+      button { background:var(--cn-band) } button:hover { border-color:var(--cn-link) }
+      button:disabled { opacity:.55; cursor:default } [hidden] { display:none !important }
+      button:first-child { margin-right:auto } #save { color:var(--cn-bg); background:var(--cn-link); font-weight:650 }
+      #error { margin-top:9px; color:var(--cn-bad); font-size:13px } #error:empty { display:none }
+      .preview { filter:var(--cn-gradient-filter); font-size:21px; font-weight:800; display:inline-block; font-variant-numeric:tabular-nums;
+        background-clip:text; -webkit-background-clip:text; color:transparent }
+      .swatches { background:var(--cn-bg); border:1px solid var(--cn-line); border-radius:7px;
+        padding:10px; margin-top:12px; display:flex; flex-wrap:wrap; gap:6px 12px; font-weight:700 }
+      .swatches .lgm { background:linear-gradient(90deg,var(--cn-spectrum)); background-clip:text; color:transparent }
+      .line { justify-content:space-between; flex-wrap:wrap }
+      input[type=password] { width:100% } summary { color:var(--cn-link); cursor:pointer; margin-top:10px }
+    </style><dialog aria-labelledby="heading"><h2 id="heading"></h2>${markup}
+      <div id="error" role="alert"></div></dialog>`;
+    const $ = id => root.getElementById(id);
+    const dialog = root.querySelector('dialog');
+    $('heading').textContent = title;
+    document.body.append(host);
+    dialog.onclose = () => host.remove();
+    $('cancel').onclick = () => dialog.close();
+    // Stop site shortcuts while typing, without preventing native editing or Escape.
+    for (const key of ['keydown','keyup','keypress']) dialog.addEventListener(key, e => e.stopPropagation());
+    dialog.showModal();
+    return {$, dialog};
+  }
+
+  const colorPair = (label,a,b) => `<label><span>${label}</span>
+    <input type="color" aria-label="${label}, left" id="${a}"><input type="color" aria-label="${label}, right" id="${b}"></label>`;
+  function editColors(handle) {
+    if (document.getElementById('cn-editor')) return;
+    const timer = !handle;
+    const value = timer ? clock : names.get(handle.toLowerCase()) || initialName;
+    const {$, dialog} = panel(timer ? 'Contest countdown' : 'Handle gradient', `
+      <div class="line"><span class="preview" id="preview"></span>${timer ?
+        '<span class="preview" id="middle"></span><span class="preview" id="finish"></span>' : ''}</div>
+      ${colorPair(timer ? 'Early' : 'Colors','a','b')}
+      ${timer ? colorPair('Final seconds','hotA','hotB') +
+        '<label><span>Warm up in the last</span><input id="minutes" type="number" min="1" max="600" required> min</label>' :
+        '<label><input type="checkbox" id="flow"> Animate gradient</label>'}
+      <footer><button id="reset">${timer?'Defaults':'Use rank'}</button><button id="cancel">Cancel</button><button id="save">Save</button></footer>`);
+    for (const [k,v] of Object.entries(value)) {
+      if (k === 'flow') $(k).checked = v;
+      else $(k).value = v;
+    }
+    function read() {
+      const pair = {a:$('a').value, b:$('b').value};
+      return timer ? {...pair,hotA:$('hotA').value,hotB:$('hotB').value,minutes:+$('minutes').value} :
+        {...pair,flow:$('flow').checked};
+    }
+    function preview() {
+      const c = read();
+      const show = (id,text,pair) => {
+        $(id).textContent = text;
+        $(id).style.backgroundImage = 'linear-gradient(90deg,' + pair.join(',') + ')';
+      };
+      if (!timer) return show('preview',handle,[c.a,c.b]);
+      const minutes = $('minutes').validity.valid ? c.minutes : initialTime.minutes;
+      const two = n => String(n).padStart(2,'0');
+      const format = t => Math.floor(t/3600) + ':' + two(Math.floor(t/60)%60) + ':' + two(t%60);
+      show('preview',format(60*minutes),[c.a,c.b]);
+      show('middle',format(30*minutes),[blend(c.a,c.hotA,.5),blend(c.b,c.hotB,.5)]);
+      show('finish','0:00:00',[c.hotA,c.hotB]);
+    }
+    dialog.oninput = preview;
+    preview();
+    function apply(reset) {
+      if (timer) {
+        if (!reset && !$('minutes').reportValidity()) return;
+        clock = reset ? initialTime : read();
+        GM_setValue('clock', clock);
+        if (contestPage) paintClocks();
+      } else {
+        names = new Map(GM_getValue('handles', []));
+        if (reset) names.delete(handle.toLowerCase());
+        else names.set(handle.toLowerCase(),read());
+        GM_setValue('handles',[...names]);
+        colors();
+      }
+      dialog.close();
+    }
+    $('save').onclick = () => apply(false);
+    $('reset').onclick = () => apply(true);
+  }
+
+  function editTheme() {
+    if (document.getElementById('cn-editor')) return;
+    const {$,dialog} = panel('CF Night · Theme', `
+      <label><span>Palette</span><select id="preset">
+        ${['Dark','Light'].map((name,i) => `<optgroup label="${name}">${Object.entries(themes)
+          .filter(([, [bg]]) => (light(bg) >= .38) === Boolean(i))
+          .map(([k]) => `<option>${k}</option>`).join('')}</optgroup>`).join('')}
+        <option>Custom</option></select></label>
+      <label><span>Background</span><input id="bg" type="color"></label>
+      <div class="swatches" aria-label="Rank colors">
+        ${['Newbie','Pupil','Specialist','Expert','CM','Master','GM','IGM'].map((name,i) =>
+          `<span style="color:var(--cn-${ranks[Math.min(7,i+1)]})">${name}</span>`).join('')}
+        <span class="lgm">LGM</span>
+      </div>
+      <p><b style="color:var(--cn-ok)">Accepted</b> · <b style="color:var(--cn-bad)">Wrong answer</b>
+        · <u style="color:var(--cn-link)">Tutorial</u></p>
+      <p id="actual"></p>
+      <footer><button id="reset">Reset</button><button id="cancel">Cancel</button><button id="save">Save</button></footer>`);
+    const preview = document.createElement('style');
+    document.head.append(preview);
+    dialog.addEventListener('close', () => preview.remove());
+    function show(value) {
+      $('bg').value = value;
+      $('preset').value = Object.keys(themes).find(k => themes[k][0] === value) || 'Custom';
+      preview.textContent = `@media screen${followSystem ? ' and (prefers-color-scheme:dark)' : ''} { :root:root { ${themeCSS(value)} } }`;
+      const actual = palette(value).bg;
+      $('actual').textContent = actual === value ? `${actual} · Text and panels adjust automatically.`
+        : `${light(value) >= .38 ? 'Lightened' : 'Darkened'} to ${actual} for contrast.`;
+    }
+    show(isColor(theme) ? theme : themes.Charcoal[0]);
+    $('preset').onchange = () => {
+      if ($('preset').value === 'Custom') $('bg').focus();
+      else show(themes[$('preset').value][0]);
+    };
+    $('bg').oninput = () => show($('bg').value);
+    $('reset').onclick = () => show(themes.Charcoal[0]);
+    $('save').onclick = () => {
+      theme = $('bg').value;
+      GM_setValue('theme',theme);
+      colors();
+      dialog.close();
+    };
+  }
+
+
+  function colorControls() {
+    colors();
+    clocks();
+    GM_registerMenuCommand('Theme…', editTheme);
+    const profile = path.match(/^\/profile\/([a-z0-9_.-]+)$/i)?.[1];
+    if (profile) GM_registerMenuCommand('Handle colors · ' + profile, () => editColors(profile));
+    GM_registerMenuCommand('Countdown colors…', () => editColors(null));
+    document.addEventListener('click', e => {
+      if (!e.isTrusted || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      const link = e.target.closest('a.rated-user[href*="/profile/"]');
+      const name = link?.pathname.match(/^\/profile\/([a-z0-9_.-]+)\/?$/i)?.[1];
+      if (!name && !e.target.closest('.cn-clock')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      editColors(name || null);
+    }, true);
+  }
+
+  // Only exact, single-problem routes are eligible. Never infer the original task of a Gym.
+  function problemAt(url) {
+    const gymOrRound = url.match(/^\/(contest|gym)\/([1-9]\d{0,9})\/problem\/([A-Za-z]\d{0,2})$/);
+    const set = url.match(/^\/problemset\/problem\/([1-9]\d{0,9})\/([A-Za-z]\d{0,2})$/);
+    if (set) return {mode:'practice',contest:+set[1],index:set[2].toUpperCase()};
+    if (!gymOrRound) return null;
+    const [,kind,id,letter] = gymOrRound;
+    return {mode:kind === 'gym' ? 'mashup' : 'auto',contest:+id,index:letter.toUpperCase()};
+  }
+
+  // Only the contest's own status table can identify participation. A clock by
+  // itself is also visible to spectators. The separate virtual signup box is an ad.
+  function noteMode(problem) {
+    if (problem.mode !== 'auto') return problem.mode;
+    const phase = document.querySelector('#sidebar .rtable .contest-state-phase');
+    const table = phase?.closest('table');
+    if (!table) return 'auto';
+    const link = table.querySelector('th a[href*="/contest/"]');
+    if (link && !new RegExp(`^/contest/${problem.contest}/?$`).test(link.pathname)) return 'auto';
+    const labels = [...table.querySelectorAll('td, [class*="contest-state-"], .countdown')]
+      .filter(el => el.getClientRects().length && !el.closest('form, button'))
+      .flatMap(td => (td.innerText || '').split('\n').map(s => s.trim().replace(/\s+/g,' ')));
+    const has = re => labels.some(s => re.test(s));
+    if (has(/^(practice|практика)$/i)) return 'practice';
+    if (has(/^(finished|before contest|contest (?:is )?over|ended|spectator|observer|manager|до начала|заверш[её]н[оа]?|наблюдатель|зритель)$/i)) return 'auto';
+    const virtual = has(/^(?:virtual(?: (?:contest(?: (?:is )?running)?|participant|participation|contestant))?|виртуальн(?:ое участие|ый участник|ый контест))$/i);
+    const live = has(/^(?:contestant|participant|out of competition|unofficial (?:participant|contestant)|участник|вне конкурса)$/i);
+    const running = has(/^(?:(?:virtual )?contest (?:is )?running|running|ид[её]т (?:соревнование|контест)|(?:соревнование|контест) ид[её]т)$/i);
+    const remaining = labels.map(secondsLeft).find(s => s !== null);
+    if (remaining === 0 || (!running && remaining === undefined)) return 'auto';
+    if (virtual) return 'start-vc';
+    return live ? 'start-live' : 'auto';
+  }
+
+  // Copy a fixed prefix, never shell commands containing the user's note or page text.
+  function commandFor({mode, contest, index}) {
+    if (mode === 'practice') return 'gitgud note';
+    return `gitgud ${mode === 'auto' ? 'vc' : mode.replace(/^start-/, '')} note ${contest} ${index}`;
+  }
+  function toast(text) {
+    const msg = document.createElement('div');
+    msg.setAttribute('role','status');
+    msg.textContent = text;
+    msg.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+      'background:var(--cn-box);color:var(--cn-fg);border:1px solid var(--cn-line);padding:8px 14px;border-radius:8px;' +
+      'font:14px system-ui;box-shadow:0 4px 18px #0005;pointer-events:none';
+    document.body.append(msg);
+    setTimeout(() => msg.remove(),2400);
+  }
+
+  function localRequest(code, payload) {
+    const match = /^night\.(2\d{4}|3[01]\d{3})\.([0-9a-f]{64})$/.exec(code);
+    if (!match) throw Error('Paste the private code printed by cf-night-notes.py install.');
+    const url = `http://127.0.0.1:${match[1]}/cf-night/v1/note`;
+    const uncertain = 'No confirmation. Check gitgud before retrying and run the helper with status.';
+    return new Promise((resolve,reject) => {
+      const fail = () => reject(Error(uncertain));
+      GM_xmlhttpRequest({method:'POST', url, anonymous:true, redirect:'error', timeout:12000,
+        headers:{'Content-Type':'application/json','X-CF-Night-Key':match[2]}, data:JSON.stringify(payload),
+        ontimeout:fail, onerror:fail, onabort:fail,
+        onload:res => {
+          if (res.finalUrl && res.finalUrl !== url) return fail();
+          let data;
+          try { data = JSON.parse(res.responseText); } catch { return fail(); }
+          if (res.status === 200 && data?.ok && (payload.ping ||
+              ['practice','vc','live','mashup'].includes(data.mode))) resolve(data);
+          else reject(Error(data?.error || uncertain));
+        }
+      });
+    });
+  }
+
+  function editNote(problem, live) {
+    if (document.getElementById('cn-editor')) return;
+    const {contest,index,mode} = problem;
+    const savedCode = GM_getValue('notes-pairing','');
+    const title = mode === 'mashup' ? `Gym ${contest} · ${index}` : `${contest}${index}`;
+    const {$,dialog} = panel('gitgud · ' + title, `
+      <textarea id="text" maxlength="4000" rows="3" aria-label="Note" placeholder="What’s your current idea?" autofocus></textarea>
+      <div class="line">
+        <select id="mode" aria-label="Save to">
+          ${mode === 'mashup' ? '<option value="mashup">Mashup</option>' : `
+          <option value="auto">Auto · open session</option>
+          <option value="start-vc">VC · start or resume</option>
+          <option value="start-live">Live · start or resume</option>
+          <option value="practice">Practice</option>
+          <option value="vc">VC · upsolve</option>
+          <option value="live">Live · upsolve</option>`}
+        </select>
+        <input id="confidence" type="number" aria-label="Confidence out of 100" placeholder="0–100%" min="0" max="100" step="1">
+      </div>
+      <details id="pair"><summary>${savedCode?'Change pairing':'Pair with gitgud'}</summary>
+        <p>Run cf-night-notes.py install once and paste the private code below.</p>
+        <input type="password" autocomplete="off" id="code" aria-label="Pairing code" placeholder="night.…">
+      </details>
+      <footer><button id="copy">Copy CLI</button><button id="cancel">Cancel</button><button id="save">Save</button></footer>
+      <p style="margin-bottom:0">Ctrl+Enter saves. Confidence is optional.</p>`);
+    $('pair').open = !savedCode;
+    $('mode').value = live ? 'start-live' : noteMode(problem);
+    $('text').focus();
+    function label() {
+      const prefix = commandFor({...problem,mode:$('mode').value});
+      $('copy').title = 'Copy just the command prefix · ' + prefix;
+      $('copy').textContent = $('mode').value === 'auto' ? 'Copy VC CLI' : 'Copy CLI';
+    }
+    $('mode').onchange = label;
+    label();
+    $('copy').onclick = e => {
+      if (!e.isTrusted) return;
+      const cmd = commandFor({...problem,mode:$('mode').value});
+      GM_setClipboard(cmd,'text');
+      $('copy').textContent = 'Copied';
+    };
+    dialog.oncancel = e => { if ($('save').disabled) e.preventDefault(); };
+    async function submit() {
+      if ($('save').disabled || !$('confidence').reportValidity()) return;
+      $('error').textContent = '';
+      const text = $('text').value.trim();
+      const code = $('code').value.trim() || savedCode;
+      if (!text) { $('error').textContent = 'Enter a note first.'; $('text').focus(); return; }
+      if (!code) { $('pair').open = true; $('code').focus(); $('error').textContent = 'Pair once to save notes here.'; return; }
+      const selected = $('mode').value;
+      const confidence = $('confidence').value === '' ? null : +$('confidence').value;
+      const fields = ['save','cancel','copy','code','text','confidence','mode'];
+      for (const field of fields) $(field).disabled = true;
+      $('save').textContent = 'Saving…';
+      try {
+        if (code !== savedCode) {
+          await localRequest(code, {ping:true});
+          GM_setValue('notes-pairing',code);
+        }
+        const reply = await localRequest(code,{mode:selected, contest, index, text, confidence});
+        dialog.close();
+        toast(`Saved · ${reply.mode} · ${title}${confidence === null ? '' : ' · '+confidence+'%'}`);
+      } catch (error) {
+        $('error').textContent = error.message;
+        for (const field of fields) $(field).disabled = false;
+        $('save').textContent = 'Save';
+      }
+    }
+    $('save').onclick = e => { if (e.isTrusted) submit(); };
+    dialog.addEventListener('keydown', e => {
+      if (e.isTrusted && !e.repeat && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        submit();
+      }
+    });
+  }
+  function shortcuts() {
+    const problem = problemAt(path);
+    if (!problem) return;
+    GM_registerMenuCommand('gitgud note · Alt+N', () => editNote(problem,false));
+    document.addEventListener('keydown', e => {
+      if (!e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing || e.code !== 'KeyN' ||
+          !e.altKey || e.ctrlKey || e.metaKey || e.target.isContentEditable ||
+          e.target.closest('input, textarea, select, [role=textbox], .ace_editor, .monaco-editor, #cn-editor')) return;
+      if (e.shiftKey && problem.mode === 'mashup') return;
+      e.preventDefault();
+      editNote(problem,e.shiftKey);
+    });
+  }
+
+  function start() {
+    const header = document.querySelector('#header');
+    if (header) headerFixes(header);
+    document.querySelectorAll('table.standings').forEach(standings);
+    pairSamples();
+    colorControls();
+    shortcuts();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once:true});
+  else start();
+})();
+
