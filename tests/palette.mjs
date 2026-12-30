@@ -26,6 +26,9 @@ function check(background, apart = .06) {
     for (const name of text) least(`${name} on ${surface}`,p[name],p[surface]);
   least('red on bg',p.red,p.bg); least('red on box',p['red-box'],p.box); least('red on a selected row',p['red-tint'],p.focus);
   const solid = bands.filter(b => b[1] !== 'lgm').map(b => [b[0],blend(p.box,b[2],b[3])]);
+  // Bands above gray must look about equally bright.
+  const bright = solid.slice(1).map(([,color]) => oklab(color)[0]);
+  assert.ok(Math.max(...bright)-Math.min(...bright) < .16,`${background}: one band is much brighter than another`);
   solid.slice(1).forEach(([from,color],i) => assert.ok(distance(color,solid[i][1]) > apart,
     `${background}: the band from ${from} is only ${distance(color,solid[i][1]).toFixed(3)} from the one below`));
 }

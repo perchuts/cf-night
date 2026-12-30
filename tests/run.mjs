@@ -12,6 +12,15 @@ const read = file => fs.readFileSync(path.join(here,file),'utf8');
 const server = http.createServer((request,response) => {
   const url = new URL(request.url,'http://x');
   const script = {'/shim.js':'shim.js','/cf-night.user.js':'../cf-night.user.js'}[url.pathname];
+  if (url.pathname === '/site.css') {  // Codeforces keeps most of its colors in files like this one.
+    response.setHeader('content-type','text/css');
+    return response.end('.L-linked { background-color: #fff; color: #000; border: 1px solid #ccc }');
+  }
+  if (url.pathname.startsWith('/images/')) {  // A blue mark, on a white square unless the name says it's clear.
+    response.setHeader('content-type','image/svg+xml');
+    return response.end(`<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">${url.pathname.includes('clear') ? '' :
+      '<path fill="#fff" d="M0 0h12v12H0z"/>'}<path fill="#36c" d="M4 4h4v4H4z"/></svg>`);
+  }
   response.setHeader('content-type',(script ? 'text/javascript' : 'text/html')+'; charset=utf-8');
   // Firefox loads the script as an extension. Chrome gets it from the page.
   response.end(script ? read(script) : read('page.html').replace('<!--scripts-->',url.searchParams.has('inline') ?
@@ -155,7 +164,35 @@ async function features(b, test) {
     const [tag,corner] = await b.pixels([[x-2,y+5],[x+1.2,y+1.2]]);  // Just left of the mark, and its corner.
     assert.ok(Math.max(...tag.map((v,i) => Math.abs(v-corner[i]))) <= 3,`${corner} on ${tag}`);
   });
+  await test('icons lose their white square, but flags and clear icons stay as they are',async () => {
+    await b.open('/?icons');
+    await until(() => b.run(`[...document.querySelectorAll('.I')].length === 4 && [...document.querySelectorAll('.I')].every(i => i.naturalWidth)`),'icons load');
+    const spots = await b.run(`[...document.querySelectorAll('.I')].map(i => { const r = i.getBoundingClientRect(); return [r.x+1.5,r.y+1.5]; })`);
+    const [white,late,clear,flag,page] = await b.pixels([...spots,[spots[0][0]-8,spots[0][1]]]);
+    for (const [name,corner] of Object.entries({white,late,clear}))
+      assert.ok(Math.max(...page.map((v,i) => Math.abs(v-corner[i]))) <= 3,`${name}: ${corner} on ${page}`);
+    assert.ok(Math.min(...flag) > 235,`flag: ${flag}`);
+    assert.deepEqual(await b.run(`[...document.querySelectorAll('.I')].map(i => i.classList.contains('cn-boxed'))`),[true,true,false,false]);
+  });
 
+  await test('light colors in the site\'s own styles turn dark, even late ones',async () => {
+    await b.open('/profile/tester?light');
+    // Brightness of each background and text color, from 0 to 1.
+    const seen = () => b.run(`(() => { const lum = c => { const v = c.match(/[\\d.]+/g).map(Number), k = c.startsWith('color(') ? 1 : 255;
+        return v.length > 3 && !v[3] ? null : v.slice(0,3).map(x => { x /= k; return x <= .04045 ? x/12.92 : ((x+.055)/1.055)**2.4; }).reduce((s,x,i) => s+x*[.2126,.7152,.0722][i],0); };
+      return Object.fromEntries([...document.querySelectorAll('[class^="L-"],.solved,.ac_results,.ac_results li')].map(e => { const s = getComputedStyle(e);
+        return [e.className,[lum(s.backgroundColor),lum(s.color),lum(s.borderTopColor)]]; })); })()`);
+    await until(async () => (await seen())['L-late'][0] !== null,'late style');
+    await until(async () => (await seen())['L-late'][0] < .1,'late style turns dark');
+    const all = await seen();
+    for (const [name,[back,text]] of Object.entries(all)) {
+      if (name === 'L-button') { assert.ok(back > .2 && text > .9,'solid buttons keep their color'); continue; }
+      assert.ok(back === null || back < .06,`${name} is still light: ${back}`);
+      assert.ok((text+.05)/((back ?? .02)+.05) > 4.5,`${name} is hard to read`);
+    }
+    assert.ok(all['L-menu'][2] < .2,'menu border');
+    assert.equal(new Set(['ac_results','ac_odd','ac_over'].map(k => all[k][0].toFixed(4))).size,3);  // Rows stay distinct.
+  });
   await test("Codeforces' sample highlight is recolored and nothing covers the text",async () => {
     await b.open(problem+'?samples');
     const look = () => b.run(`[...document.querySelectorAll('.test-example-line')].map(e => { const c = getComputedStyle(e);

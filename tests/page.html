@@ -25,6 +25,20 @@ if(has('boxes')){
   put(`<div class="roundbox" id="old"><div class="roundbox-lt"></div><div class="roundbox-rt"></div><div class="roundbox-lb"></div><div class="roundbox-rb"></div>Old box</div>
     <div id="sidebar"><div class="roundbox"><span class="tag-box">math <img id="mark" src="${x}"></span></div></div>`);
 }
+if(has('light')){
+  // Light colors the way Codeforces defines them: in its own styles, many for things that show up later.
+  const kinds={menu:'background-color:white;border:1px solid #ddd;color:#000',odd:'background-color:#eee',pick:'background-color:#def!important',note:'background-color:var(--pale)',
+    link:'color:#3B5998',button:'background-color:rgb(58,135,173);color:white'};
+  const css=set=>Object.entries(set).map(([k,v])=>`.L-${k}{${v}}`).join('');
+  put(`<link rel="stylesheet" href="/site.css"><div class="L-linked">linked</div><style>:root{--pale:#E8F5E9} @media screen{.L-inner{background:#fff7db}} ${css(kinds)}</style>${[...Object.keys(kinds),'inner'].map(k=>`<div class="L-${k}">${k}</div>`).join('')}
+    <div class="L-late">late</div><div class="ttypography"><p class="L-post" style="background:#f0f0f0;color:black">A post with its own colors</p></div><div class="L-number" style="color:#3B5998">1.</div><input type="submit" class="L-forced" value="Apply" style="background-color:#def !important"><table><tr><td class="solved" style="background-color:rgb(212, 237, 201)">Solved</td></tr></table>
+    <div class="ac_results" style="background-color:white"><ul><li class="ac_even">a</li><li class="ac_odd">b</li><li class="ac_over">c</li></ul></div>`);
+  setTimeout(()=>{const s=document.createElement('style');s.textContent=css({late:'background-color:#fee;color:#222'});document.head.append(s)},100);
+}
+if(has('icons')){
+  put(`<p style="padding-left:20px">${['icons/white','icons/late','icons/clear','flags/white'].map(n=>`<img class="I" ${n.endsWith('late')?'data-':''}src="/images/${n}.svg">`).join(' &nbsp; ')}</p>`);
+  setTimeout(()=>{const i=document.querySelector('[data-src]');i.src=i.dataset.src},100);
+}
 if(has('samples')){
   // Codeforces' own highlight: an inline color on every line of the hovered test.
   const lines=(...t)=>t.map(([i,x])=>`<div class="test-example-line test-example-line-${i%2?'odd':'even'} test-example-line-${i}">${x}</div>`).join('');

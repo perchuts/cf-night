@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.5.1
+// @version      3.0.0
 // @description  Seven dark themes for Codeforces, with vivid ranks, custom handle colors, a matching rating graph and a warming countdown.
 // @author       perchuts
 // @license      MIT
@@ -150,6 +150,7 @@
     #body #pageContent h3 > a[href^="/blog/"]:not(.rated-user) {
       color: var(--cn-title) !important; -webkit-text-fill-color: var(--cn-title) !important;
     }
+    #body#body a.red-link.red-link:any-link { color: #fff !important; }
     #body #sidebar .resource-locale { color: var(--cn-sub) !important; }
     #body #sidebar .rtable:has(.contest-state-phase) :is(th,td,.dark) {
       background: var(--cn-box) !important; color: var(--cn-fg) !important;
@@ -164,10 +165,12 @@
     .second-level-menu-list li.backLava { filter: invert(.9) hue-rotate(180deg); }
     /* Small icons on a solid white square, such as the tag delete marks. Inverted white is black,
        and screen drops black, so only the mark is left. */
-    #sidebar#sidebar .roundbox:has(.tag-box) :is(img, [class*="delete" i], [class*="remove" i]):not(:has(img)) {
-      filter: invert(1) brightness(1.3); mix-blend-mode: screen;
+    #sidebar#sidebar .roundbox:has(.tag-box) :is(img, [class*="delete" i], [class*="remove" i]):not(:has(img)), body img.cn-boxed {
+      filter: invert(1) hue-rotate(180deg) brightness(1.3); mix-blend-mode: screen;
       background-color: transparent; border-color: transparent;
     }
+    body img:is([src*="/no-avatar."], [src*="/no-title."]) { filter: invert(.9) hue-rotate(180deg); }
+    #footer img[src*="telegram-"] { border-radius: 50%; }  /* A round logo on a white square */
     body .menu-box li.current { border-bottom-color: var(--cn-link) !important; }
     body :focus-visible { outline: 2px solid var(--cn-link); outline-offset: 2px; }
     ::selection { color: #f5f9ff; background: #315a82; -webkit-text-fill-color: #f5f9ff; }
@@ -207,9 +210,26 @@
     .collapsible-topic.collapsed .collapsible-topic-options::before {
       background-image: linear-gradient(transparent, var(--cn-bg)) !important;
     }
-    #MathJax_Message, .jGrowl-notification, .ac_over, .alert, .alert-info {
+    #MathJax_Message, .jGrowl-notification, .alert, .alert-info {
       background: var(--cn-box) !important; color: var(--cn-fg) !important; text-shadow: none !important;
     }
+    /* Suggestions while you type a handle */
+    .ac_results .ac_odd { background: var(--cn-band) !important; }
+    .ac_results .ac_over { background: var(--cn-focus) !important; color: var(--cn-fg) !important; }
+    /* Colors that CF's scripts set on cells and buttons after the page loads */
+    body :is([style*="background-color: rgb(221, 238, 255)"], [style*="background-color: rgb(227, 227, 255)"],
+        [style*="background-color: rgb(231, 235, 240)"]) { background-color: var(--cn-focus) !important; }
+    body :is([style*="background-color: rgb(212, 237, 201)"], .challenge-add-progress) { background-color: var(--cn-pass) !important; }
+    body [style*="background-color: rgb(255, 227, 227)"] { background-color: var(--cn-fail) !important; }
+    /* White squares drawn as pictures: the picture viewer's frame and the text editors. */
+    #cboxLoadingOverlay, [id^="cboxTop"], [id^="cboxMiddle"], [id^="cboxBottom"], .markItUpEditor, div.wysiwyg {
+      background-image: none !important;
+    }
+    /* Dark icons, and previews in a frame of their own, which this script doesn't reach */
+    #facebox .close img, .markItUpHeader ul a, .markItUpPreviewFrame, div.wysiwyg iframe { filter: invert(.9) hue-rotate(180deg); }
+    /* Menu labels are inverted along with their icons, so they start dark. */
+    .markItUpHeader.markItUpHeader ul ul a { color: #222 !important; }
+    .markItUpHeader ul ul a:hover { background-color: #d3d9de !important; }
 
     /* Native input, samples and source views */
     body :is(input:not([type=image]), select, textarea, button, .input-output-copier, .markItUpEditor) {
@@ -236,6 +256,7 @@
     }
     .ace-chrome .ace_gutter, .ace-chrome .ace_marker-layer .ace_active-line { background: var(--cn-band) !important; color: var(--cn-sub); }
     .ace-chrome .ace_cursor { color: var(--cn-fg); }
+    .ace-chrome .ace_marker-layer .ace_selection { background: color-mix(in srgb, var(--cn-link) 32%, var(--cn-bg)) !important; }
     .ttypography pre:not(.sample-tests pre), .source-popup pre, pre#program-source-text {
       padding: .85em 1em; border: 1px solid var(--cn-line) !important; border-radius: 5px;
     }
@@ -385,6 +406,72 @@
     #header .cn-notice img { filter: invert(.9) hue-rotate(180deg); }
     #header .cn-icon { filter: url(#cn-key) !important; }
   }`);
+  // CF still has about a hundred light colors in popups, hover states, menus and labels. Give each a
+  // dark version where it is defined, so none turns up white. Everything else about the rule stays.
+  const swatch = document.createElement('canvas').getContext('2d'), repainted = new WeakSet();
+  function darkVersion(property, value) {
+    swatch.fillStyle = '#010203';
+    swatch.fillStyle = value.replace(/var\((--[\w-]+)[^)]*\)/,(_,name) =>
+      getComputedStyle(document.documentElement).getPropertyValue(name).trim());
+    const hex = swatch.fillStyle;
+    if (!isColor(hex) || hex === '#010203') return;  // See-through, or not a plain color.
+    const rgb = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)), low = Math.min(...rgb), range = Math.max(...rgb)-low;
+    const y = light(hex), gray = range < 12;
+    const hue = gray ? '' : '#' + rgb.map(v => Math.round((v-low)/range*255).toString(16).padStart(2,'0')).join('');
+    if (property === 'color') return y > .3 ? '' : gray ? `var(--cn-${y < .03 ? 'fg' : 'sub'})` : `color-mix(in srgb, ${hue} 45%, var(--cn-math))`;
+    if (y < (gray ? .2 : .34)) return;               // Solid buttons and dark borders are fine.
+    if (property !== 'background-color') return gray ? 'var(--cn-line)' : `color-mix(in srgb, ${hue} 40%, var(--cn-bg))`;
+    return gray ? `var(--cn-${y > .97 ? 'box' : y > .6 ? 'band' : 'line'})` : `color-mix(in srgb, ${hue} 15%, var(--cn-bg))`;
+  }
+  function repaintStyle(style) {
+    for (const property of ['background-color','color',...['top','right','bottom','left'].map(side => `border-${side}-color`)]) {
+      const value = style.getPropertyValue(property), dark = value && darkVersion(property,value);
+      if (dark) style.setProperty(property,dark,style.getPropertyPriority(property));
+    }
+  }
+  function repaint({ownerNode:owner, cssRules}) {
+    if (repainted.has(owner) || /--cn-/.test(owner.textContent)) return;
+    repainted.add(owner);
+    (function walk(rules) {
+      for (const {cssRules:inner, selectorText, style} of rules) {
+        if (style && !/iframe|PreviewFrame/.test(selectorText)) repaintStyle(style);
+        if (inner) walk(inner);
+      }
+    })(cssRules);
+  }
+  function repaintAll() {
+    if (followSystem && !matchMedia('(prefers-color-scheme: dark)').matches) return;
+    for (const sheet of document.styleSheets) try { repaint(sheet); } catch { /* On another site, so not readable. */ }
+  }
+  // Icons drawn on a solid white square, wherever they turn up. Flags and photos stay as they are.
+  const boxed = new Map();
+  function checkIcon(img) {
+    const {src, naturalWidth:w, naturalHeight:h} = img;
+    if (!w || Math.max(w,h) > 48 || !src.includes('/images/') || src.includes('/flags') || img.closest('#header')) return;
+    if (!boxed.has(src)) {
+      const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+      canvas.width = w+1;  // One empty column. If it reads as white, the browser is hiding canvas data.
+      canvas.height = h;
+      try {
+        ctx.drawImage(img,0,0);
+        const d = ctx.getImageData(0,0,w+1,h).data;
+        const white = ([x,y]) => { const i = 4*(y*(w+1)+x); return d[i+3] > 200 && Math.min(d[i],d[i+1],d[i+2]) > 235; };
+        boxed.set(src,!white([w,0]) && [[0,0],[w-1,0],[0,h-1],[w-1,h-1]].filter(white).length > 2);
+      } catch { boxed.set(src,false); /* On another site, so not readable. */ }
+    }
+    img.classList.toggle('cn-boxed',boxed.get(src));
+  }
+  document.addEventListener('load',({target}) => {
+    if (/^(LINK|STYLE)$/.test(target.nodeName)) repaintAll();
+    if (target.nodeName === 'IMG') checkIcon(target);
+  },true);
+  document.addEventListener('DOMContentLoaded',() => {
+    repaintAll();
+    [...document.images].forEach(checkIcon);
+    // Colors written on single elements, by CF or by the author of a post. Scores have rules above.
+    if (!followSystem) for (const el of document.querySelectorAll('body [style*="background" i], body [style*="color" i]:not(.topic-rating,.commentRating,.commentRating *)')) repaintStyle(el.style);
+  });
+
   // Recolor only neutral pixels. Use alpha for antialiasing against the page.
   function recolor(img) {
     if (!img.naturalWidth || img.naturalWidth < 200 || img.naturalHeight < 36) return;
@@ -496,11 +583,10 @@
 
   // Rating graph, redrawn as SVG from the data CF already loaded. Colors are CSS variables,
   // so themes apply live. Hover: nearest contest. Click: pin. Drag: zoom. Double-click: reset.
-  // [lowest rating, rank, band color, opacity]. Bands get purer hues than the rank text,
-  // so neighbors such as pupil and specialist stay distinct.
-  const bands = [[-1e4,'gray','#a3b0c0',.38],[1200,'green','#4bdc3a',.52],[1400,'cyan','#14d2f5',.54],
-    [1600,'blue','#5585ff',.62],[1900,'violet','#be66ff',.56],[2100,'orange','#ff9630',.48],[2300,'orange','#ffb41f',.8],
-    [2400,'red','#ff5c69',.54],[2600,'red','#ff2438',.72],[3000,'lgm','url(#cn-sky)',.52]];
+  // [lowest rating, rank, band color, opacity]. Bands look equally bright, so none stands out,
+  // and use purer hues than the rank text, so neighbors such as pupil and specialist stay distinct.
+  const bands = [[-1e4,'gray','#5f6f7f',.72],[1200,'green','#34b23a',.72],[1400,'cyan','#00b1c9',.72],[1600,'blue','#4b80ff',.72],[1900,'violet','#b25be9',.72],
+    [2100,'orange','#f07620',.72],[2300,'orange','#faa300',.72],[2400,'red','#f34d64',.72],[2600,'red','#fd141d',.72],[3000,'lgm','url(#cn-sky)',.6]];
   const bandAt = rating => bands.findLast(([from]) => rating >= from)[1];
   const bandColor = name => name === 'lgm' ? 'url(#cn-sky)' : `var(--cn-${name})`;
   function ratingGraph(box) {
