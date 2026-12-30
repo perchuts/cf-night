@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.2.0
+// @version      2.2.1
 // @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
 // @match        *://*.codeforces.com/*
 // @match        *://*.codeforc.es/*
@@ -72,6 +72,7 @@
     }
     const p = {bg,box,band,deep,pass,fail,hover,focus,fg:readable(fg),
       line:blend(bg,fg,.25),sub:readable(blend(bg,fg,.78)),math:blend(fg,ink,.48),
+      title:readable(blend(accent,fg,day ? .32 : .42)),
       link:readable(accent),visited:readable(blend(accent,day?'#741b84':'#e3b7ff',.55)),
       ok:readable(day?'#00702b':'#39ef63'),bad:readable(day?'#bc1642':'#ff8095'),
       keyword:readable(keyword),str:readable(day?'#087044':'#9cd8b3'),
@@ -81,9 +82,13 @@
       'score-l':day?'21%':'70%', 'glow':day?'.88':'1.04', 'glow-peak':day?'.97':'1.14',
       'gradient-filter':day?'brightness(.46)':'none', empty:blend(bg,fg,.145)};
     const colors = day
-      ? [fg,'#555c6c','#087524','#007778','#153ec6','#8a25a9','#ad5000','#d00016',fg]
-      : [fg,'#acb7c4','#68d88b','#45d6cf','#82a5ff','#d293ff','#ffae30','#ff1d32','#e4ebf5'];
+      ? [fg,'#555c6c','#087524','#007778','#153ec6','#8a25a9','#ad5000','#d00016','#804304']
+      : [fg,'#acb7c4','#68d88b','#45d6cf','#82a5ff','#d293ff','#ffae30','#ff1d32','#ffd455'];
     ranks.forEach((rank,i) => { p[rank] = readable(colors[i]); });
+    // Headquarters uses the same rank marker on profile labels and handles.
+    const edgeColor = readable(day ? '#65245b' : '#ffac51');
+    const glint = day ? '#261436' : '#fffceb';
+    p.hq = [p.admin,edgeColor,p.admin,glint,p.admin,edgeColor,p.admin].join(',');
     // Keep the GM red saturated where the surface permits it.
     p['red-tint'] = p.red;
     p['red-box'] = readable(colors[7],light(box));
@@ -131,20 +136,27 @@
     .problem-statement img:not(.tex-formula) { filter: brightness(var(--cn-shade)); }
     body a:any-link { color: var(--cn-link); }
     body a:visited { color: var(--cn-visited); }
-    body :is(.menu-box, .second-level-menu-list, .roundbox th, .topic .title) a:not(.rated-user),
+    body :is(.menu-box, .second-level-menu-list, .roundbox th) a:not(.rated-user),
     .roundbox .caption, .roundbox .caption a { color: var(--cn-fg) !important; }
     body :is(.menu-box .current, .second-level-menu-list .current) a,
     body a:hover:not(.rated-user) { color: var(--cn-math) !important; }
     #body .datatable td a:any-link:not(.rated-user,[class*="user-"],[style*="background" i],.cn-clock),
     #body #sidebar .sidebar-menu li a:any-link:not(.rated-user),
     #body #sidebar .sidebar-menu li a:any-link:not(.rated-user) > span:not(.rated-user,.resource-locale),
-    #body .topic .title :is(a:not(.rated-user),a:not(.rated-user) span),
-    #body .topic a.title, #body .topic .title > span:not(.rated-user),
     #body .ttypography a:any-link:not(.rated-user,[style*="background" i],[class*="user-"]) {
       color: var(--cn-link) !important;
     }
     #body .datatable td a:visited:not(.rated-user,[class*="user-"],[style*="background" i],.cn-clock),
     #body #sidebar .sidebar-menu li a:visited:not(.rated-user) { color: var(--cn-visited) !important; }
+    /* Blog cards put a paragraph inside the link. Standings use an inline blue. */
+    #body #pageContent :is(.topic > .title, .topic a.title, .contest-name.title),
+    #body #pageContent :is(.topic > .title, .contest-name.title) :is(a,p,span):not(.rated-user,[class*="user-"]) {
+      color: var(--cn-title) !important;
+    }
+    /* The blog owner's heading has inline color:black !important. */
+    #body #pageContent h3 > a[href^="/blog/"]:not(.rated-user) {
+      color: var(--cn-title) !important; -webkit-text-fill-color: var(--cn-title) !important;
+    }
     #body #sidebar .resource-locale { color: var(--cn-sub) !important; }
     #body #sidebar .rtable:has(.contest-state-phase) :is(th,td,.dark) {
       background: var(--cn-box) !important; color: var(--cn-fg) !important;
@@ -255,6 +267,17 @@
       50% { filter: brightness(var(--cn-glow-peak)) saturate(1.22); text-shadow: 0 0 2px #ffffff47, 0 0 6px #b478ff2e; }
     }
     @supports ((background-clip: text) or (-webkit-background-clip: text)) {
+      body .user-admin {
+        background-image: linear-gradient(110deg, var(--cn-hq)) !important;
+        background-size: 185% 100% !important; background-position: 50% 50%;
+        -webkit-background-clip: text !important; background-clip: text !important;
+        -webkit-text-fill-color: transparent !important; font-weight: 800 !important;
+        animation: cn-shimmer 7s ease-in-out infinite alternate !important;
+      }
+      @keyframes cn-shimmer {
+        0%, 12% { background-position: 0% 50%; }
+        88%, 100% { background-position: 100% 50%; }
+      }
       body .user-legendary {
         background-image: linear-gradient(90deg, var(--cn-spectrum)) !important;
         background-size: 200% 100% !important; background-repeat: repeat-x !important;
@@ -267,9 +290,9 @@
       }
       .user-legendary .legendary-user-first-letter { display: inline !important; float: none !important; }
       body .user-legendary:hover { filter: brightness(var(--cn-glow-peak)) saturate(1.3) !important; text-decoration: none !important; }
-      @media (prefers-reduced-motion: reduce) { body .user-legendary { animation: none !important; } }
+      @media (prefers-reduced-motion: reduce) { body .user-admin, body .user-legendary { animation: none !important; } }
       @media (forced-colors: active) {
-        body .user-legendary, .user-legendary .legendary-user-first-letter, body .user-legendary::first-letter {
+        body .user-admin, body .user-legendary, .user-legendary .legendary-user-first-letter, body .user-legendary::first-letter {
           color: LinkText !important; -webkit-text-fill-color: currentColor !important; animation: none !important;
         }
       }
@@ -557,7 +580,8 @@
         background-clip:text; -webkit-background-clip:text; color:transparent }
       .swatches { background:var(--cn-bg); border:1px solid var(--cn-line); border-radius:7px;
         padding:10px; margin-top:12px; display:flex; flex-wrap:wrap; gap:6px 12px; font-weight:700 }
-      .swatches .lgm { background:linear-gradient(90deg,var(--cn-spectrum)); background-clip:text; color:transparent }
+      .swatches .lgm, .swatches .hq { background:linear-gradient(90deg,var(--cn-spectrum)); background-clip:text; color:transparent }
+      .swatches .hq { background-image:linear-gradient(110deg,var(--cn-hq)) }
       .line { justify-content:space-between; flex-wrap:wrap }
       input[type=password] { width:100% } summary { color:var(--cn-link); cursor:pointer; margin-top:10px }
     </style><dialog aria-labelledby="heading"><h2 id="heading"></h2>${markup}
@@ -644,9 +668,9 @@
       <div class="swatches" aria-label="Rank colors">
         ${['Newbie','Pupil','Specialist','Expert','CM','Master','GM','IGM'].map((name,i) =>
           `<span style="color:var(--cn-${ranks[Math.min(7,i+1)]})">${name}</span>`).join('')}
-        <span class="lgm">LGM</span>
+        <span class="lgm">LGM</span><span class="hq">Headquarters</span>
       </div>
-      <p><b style="color:var(--cn-ok)">Accepted</b> · <b style="color:var(--cn-bad)">Wrong answer</b>
+      <p><b style="color:var(--cn-title)">Standings</b> · <b style="color:var(--cn-ok)">Accepted</b> · <b style="color:var(--cn-bad)">Wrong answer</b>
         · <u style="color:var(--cn-link)">Tutorial</u></p>
       <p id="actual"></p>
       <footer><button id="reset">Reset</button><button id="cancel">Cancel</button><button id="save">Save</button></footer>`);
