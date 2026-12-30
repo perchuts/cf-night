@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.4.1
+// @version      2.5.0
 // @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
 // @match        *://*.codeforces.com/*
 // @match        *://*.codeforc.es/*
@@ -33,10 +33,6 @@
     Ember:     ['#251a19','#f4e2d2','#ffb46a','#ff8898'],
     Aubergine: ['#24192f','#ece1fa','#e9a4ff','#85deee'],
     Abyss:     ['#071620','#d6ecf3','#57d4ff','#9ff2c3'],
-    Paper:     ['#f3ead8','#33291f','#a8410b','#9c1c4c'],
-    Porcelain: ['#e8eef8','#17233a','#0b57d0','#7a30d0'],
-    Sage:      ['#e3eee2','#1a3027','#00755a','#8c4a00'],
-    Wisteria:  ['#eee7f8','#2a2140','#6c30c8','#b01e70'],
   };
   const isColor = s => typeof s === 'string' && /^#[\da-f]{6}$/i.test(s);
   let theme = GM_getValue('theme', themes.Charcoal[0]);
@@ -51,58 +47,36 @@
   const ranks = ['black','gray','green','cyan','blue','violet','orange','red','admin'];
   function palette(input) {
     const base = isColor(input) ? input.toLowerCase() : themes.Charcoal[0];
-    const day = light(base) >= .38;
-    const [,fg,accent,keyword] = Object.values(themes).find(([bg]) => bg === base)
-      || (day ? themes.Porcelain : themes.Charcoal);
-    const ink = day ? '#000000' : '#ffffff';
-    const paper = day ? '#ffffff' : '#000000';
+    const [,fg,accent,keyword] = Object.values(themes).find(([bg]) => bg === base) || themes.Charcoal;
     let bg = base;
-    while (day ? light(bg) < .72 : light(bg) > .028) bg = blend(bg,paper,.06);
-    // Dark panels rise from the page with a little white. Light ones are near-white cards.
-    const box = day ? blend(bg,paper,.88) : blend(bg,ink,.055);
-    const band = day ? blend(box,bg,.42) : blend(bg,ink,.033);
-    const deep = blend(bg,paper,day ? .62 : .2), table = day ? box : bg, head = day ? blend(box,bg,.8) : box;
-    const pass = blend(table,'#0cbb50',.135), fail = blend(table,'#f04163',.13);
-    const hover = blend(table,accent,day ? .07 : .12), focus = blend(table,accent,day ? .12 : .16);
-    // Compare against the least favorable surface, including selected and solved rows.
-    const edge = (day ? Math.min : Math.max)(...[bg,box,band,head,deep,pass,fail,hover,focus].map(light));
+    while (light(bg) > .028) bg = blend(bg,'#000000',.06);
+    const box = blend(bg,'#ffffff',.055), band = blend(bg,'#ffffff',.033), deep = blend(bg,'#000000',.2);
+    const pass = blend(bg,'#0cbb50',.135), fail = blend(bg,'#f04163',.13);
+    const hover = blend(bg,accent,.12), focus = blend(bg,accent,.16);
+    // Compare against the brightest surface, including selected and solved rows.
+    const edge = Math.max(...[bg,box,band,deep,pass,fail,hover,focus].map(light));
     function readable(color, surface = edge) {
-      const target = day ? (surface+.05)/4.5 : (surface+.05)*4.5;
       for (let i=0; i<50; i++) {
-        if (day ? light(color)+.05 <= target : light(color)+.05 >= target) return color;
-        color = blend(color,ink,.04);
+        if (light(color)+.05 >= (surface+.05)*4.5) return color;
+        color = blend(color,'#ffffff',.04);
       }
-      return ink;
+      return '#ffffff';
     }
-    const p = {bg,box,band,deep,table,head,zebra:day ? band : bg,pass,fail,hover,focus,fg:readable(fg),
-      line:blend(bg,fg,day ? .17 : .25),sub:readable(blend(bg,fg,.78)),math:blend(fg,ink,.48),
-      title:readable(blend(accent,fg,day ? .18 : .42)),
-      link:readable(accent),visited:readable(blend(accent,day?'#741b84':'#e3b7ff',.55)),
-      ok:readable(day?'#00803a':'#39ef63'),bad:readable(day?'#d00f3d':'#ff8095'),
-      keyword:readable(keyword),str:readable(day?'#087044':'#9cd8b3'),
-      type:readable(day?'#854700':'#efbd81'),lit:readable(day?'#164fa2':'#9dc4ff'),
-      scheme:day?'light':'dark', invert:day?'0':'.9', shade:day?'1':'.86',
-      'logo-mode':day?'normal':'initial',shadow:day?'none':'0 1px 2px #0009',
-      'score-l':day?'25%':'70%', 'glow':day?'.96':'1.04', 'glow-peak':day?'1.04':'1.14', tint:day?'.75':'1',
-      // White image backgrounds disappear into a light page when multiplied with it.
-      blend:day?'multiply':'normal', knock:day?'multiply':'screen', flip:day?'0':'1', lava:day?'.5':'1',
-      card:day?`0 1px 3px ${blend(bg,fg,.6)}2e`:'none',
-      'gradient-filter':day?'brightness(.46)':'none', empty:blend(bg,fg,.145)};
-    const colors = day
-      ? [fg,'#5c6474','#0b8420','#00807f','#1d44e4','#a01dba','#b85600','#e2001c','#965000']
-      : [fg,'#acb7c4','#68d88b','#45d6cf','#82a5ff','#d293ff','#ffae30','#ff1d32','#ffd455'];
+    const p = {bg,box,band,deep,pass,fail,hover,focus,fg:readable(fg),
+      line:blend(bg,fg,.25),sub:readable(blend(bg,fg,.78)),math:blend(fg,'#ffffff',.48),
+      title:readable(blend(accent,fg,.42)),link:readable(accent),visited:readable(blend(accent,'#e3b7ff',.55)),
+      ok:readable('#39ef63'),bad:readable('#ff8095'),keyword:readable(keyword),str:readable('#9cd8b3'),
+      type:readable('#efbd81'),lit:readable('#9dc4ff'),empty:blend(bg,fg,.145)};
+    const colors = [fg,'#acb7c4','#68d88b','#45d6cf','#82a5ff','#d293ff','#ffae30','#ff1d32','#ffd455'];
     ranks.forEach((rank,i) => { p[rank] = readable(colors[i]); });
     // Headquarters uses the same rank marker on profile labels and handles.
-    const edgeColor = readable(day ? '#8d1c6c' : '#ffac51');
-    const glint = day ? '#3c1a60' : '#fffceb';
-    p.hq = [p.admin,edgeColor,p.admin,glint,p.admin,edgeColor,p.admin].join(',');
+    const edgeColor = readable('#ffac51');
+    p.hq = [p.admin,edgeColor,p.admin,'#fffceb',p.admin,edgeColor,p.admin].join(',');
     // Keep the GM red saturated where the surface permits it.
     p['red-tint'] = p.red;
     p['red-box'] = readable(colors[7],light(box));
     p.red = readable(colors[7],light(bg));
-    const rainbow = day
-      ? ['#e0002d','#cc4400','#a06a00','#3f8500','#008a35','#008570','#007fa6','#1668e3','#4f46e8','#7d30e2','#b01dcb','#d1127f','#e0002d']
-      : ['#ff414b','#ff9234','#ffd719','#6fea39','#20ee71','#20eed0',
+    const rainbow = ['#ff414b','#ff9234','#ffd719','#6fea39','#20ee71','#20eed0',
                      '#19dbff','#499fff','#7363ff','#b056ff','#ff54ee','#ff52a4','#ff414b'];
     const sky = rainbow.map(c => readable(c));
     sky.forEach((c,i) => { p['sky-'+i] = c; });  // SVG gradients need one color per stop
@@ -119,7 +93,7 @@
   GM_addStyle(`@media ${followSystem ? 'screen and (prefers-color-scheme: dark)' : 'screen'} {
     :root {
       ${themeCSS(theme)} --cn-rank: var(--cn-ok);
-      color-scheme: var(--cn-scheme) !important; accent-color: var(--cn-link);
+      color-scheme: dark !important; accent-color: var(--cn-link);
       background: var(--cn-bg) !important; scrollbar-color: var(--cn-line) var(--cn-bg);
     }
     html body, html #body { background: transparent !important; color: var(--cn-fg) !important; }
@@ -143,9 +117,9 @@
     }
     :is(.MathJax_SVG, mjx-container) svg :is(g, use, path, rect):not([fill="none"]) { fill: currentColor !important; }
     :is(.MathJax_SVG, mjx-container) svg [stroke]:not([stroke="none"]) { stroke: currentColor !important; }
-    img.tex-formula, .SumoSelect > .CaptionCont > label > i, .delete-resource-link { filter: invert(var(--cn-invert)); }
+    img.tex-formula, .SumoSelect > .CaptionCont > label > i, .delete-resource-link { filter: invert(.9); }
     img:is(.tex-graphics, .tex-graphic) { background-color: color-mix(in srgb, var(--cn-bg) 16%, white); }
-    .problem-statement img:not(.tex-formula) { filter: brightness(var(--cn-shade)); }
+    .problem-statement img:not(.tex-formula) { filter: brightness(.86); }
     body a:any-link { color: var(--cn-link); }
     body a:visited { color: var(--cn-visited); }
     body :is(.menu-box, .second-level-menu-list, .roundbox th) a:not(.rated-user),
@@ -180,16 +154,14 @@
       background-color: var(--cn-box) !important; opacity: 1 !important;
     }
     #body #sidebar .rtable:has(.contest-state-phase) a:any-link:not(.rated-user,.cn-clock) { color: var(--cn-link) !important; }
-    .second-level-menu-list li.backLava { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert)));
-      mix-blend-mode: var(--cn-blend); opacity: var(--cn-lava); }
+    .second-level-menu-list li.backLava { filter: invert(.9) hue-rotate(180deg); }
     /* Small icons on a solid white square, such as the tag delete marks. Inverted white is black,
        and screen drops black, so only the mark is left. */
     #sidebar#sidebar .roundbox:has(.tag-box) :is(img, [class*="delete" i], [class*="remove" i]):not(:has(img)) {
-      filter: invert(var(--cn-flip)) brightness(1.3); mix-blend-mode: var(--cn-knock);
+      filter: invert(1) brightness(1.3); mix-blend-mode: screen;
       background-color: transparent; border-color: transparent;
     }
     body .menu-box li.current { border-bottom-color: var(--cn-link) !important; }
-    body :is(#header, #sidebar, #pageContent) img { mix-blend-mode: var(--cn-blend); }
     body :focus-visible { outline: 2px solid var(--cn-link); outline-offset: 2px; }
     ::selection { color: #f5f9ff; background: #315a82; -webkit-text-fill-color: #f5f9ff; }
 
@@ -197,18 +169,15 @@
     body :is(.roundbox, .bottom-links, .spoiler-content, .popup .content, .SumoSelect > .optWrapper,
         .SumoSelect > .CaptionCont, .ac_results, .state, .pagination .active, .highlight-blue,
         .ui-widget-content, .ttypography .tt, .ttypography .bordertable thead th,
-        .datatable, .sidebar-menu li.active, .sidebar-menu li:hover) {
+        .datatable, .datatable th, .sidebar-menu li.active, .sidebar-menu li:hover) {
       background: var(--cn-box) !important;
     }
-    body :is(.roundbox, .datatable) { box-shadow: var(--cn-card); }
     /* CF's older boxes, still used by CF Analytics, fake round corners with white images. */
     body .roundbox > :is(.roundbox-lt, .roundbox-rt, .roundbox-lb, .roundbox-rb) { background: none !important; }
     body .roundbox:has(> .roundbox-lt) { border-top-left-radius: 6px; border-top-right-radius: 6px; }
     body .roundbox:has(> .roundbox-lb) { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
-    body .datatable th { background: var(--cn-head) !important; }
-    body :is(.datatable > div[style*="background"], .datatable table, .file .text,
-        .status-frame-datatable) { background: var(--cn-table) !important; }
-    body :is(.rtable .dark, .tag-box, .SumoSelect .opt:hover) { background: var(--cn-zebra) !important; }
+    body :is(.datatable > div[style*="background"], .datatable table, .rtable .dark, .tag-box,
+        .file .text, .status-frame-datatable, .SumoSelect .opt:hover) { background: var(--cn-bg) !important; }
     .datatable :is(.lt,.rt,.lb,.rb,.ilt,.irt,.ilb,.irb) { background: none !important; }
     body :is(.roundbox, .rtable td, .rtable th, .sidebar-menu li, .bottom-links, .titled,
         .datatable, .datatable td, .datatable th, .bordertable, .bordertable td, .bordertable th,
@@ -289,11 +258,11 @@
     ${ranks.map(rank => `
     body .user-${rank}, body a.user-${rank}:any-link { color: var(--cn-${rank}) !important; }
     #pageContent:has(.userbox h1 .user-${rank}) { --cn-rank: var(--cn-${rank}); }`).join('')}
-    body .user-red:not(.user-legendary) { text-shadow: var(--cn-shadow); }
+    body .user-red:not(.user-legendary) { text-shadow: 0 1px 2px #0009; }
     @keyframes cn-flow { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
     @keyframes cn-glow {
-      0%,100% { filter: brightness(var(--cn-glow)) saturate(1.1); text-shadow: 0 0 1px #fff3, 0 0 4px #78b4ff24; }
-      50% { filter: brightness(var(--cn-glow-peak)) saturate(1.22); text-shadow: 0 0 2px #ffffff47, 0 0 6px #b478ff2e; }
+      0%,100% { filter: brightness(1.04) saturate(1.1); text-shadow: 0 0 1px #fff3, 0 0 4px #78b4ff24; }
+      50% { filter: brightness(1.14) saturate(1.22); text-shadow: 0 0 2px #ffffff47, 0 0 6px #b478ff2e; }
     }
     @supports ((background-clip: text) or (-webkit-background-clip: text)) {
       body .user-admin {
@@ -318,7 +287,7 @@
         color: transparent !important; -webkit-text-fill-color: transparent !important;
       }
       .user-legendary .legendary-user-first-letter { display: inline !important; float: none !important; }
-      body .user-legendary:hover { filter: brightness(var(--cn-glow-peak)) saturate(1.3) !important; text-decoration: none !important; }
+      body .user-legendary:hover { filter: brightness(1.14) saturate(1.3) !important; text-decoration: none !important; }
       @media (prefers-reduced-motion: reduce) { body .user-admin, body .user-legendary { animation: none !important; } }
       @media (forced-colors: active) {
         body .user-admin, body .user-legendary, .user-legendary .legendary-user-first-letter, body .user-legendary::first-letter {
@@ -334,7 +303,7 @@
       background: linear-gradient(112deg, color-mix(in srgb, var(--cn-rank) 9%, var(--cn-box)), var(--cn-box) 65%) !important;
       box-shadow: inset 3px 0 var(--cn-rank);
     }
-    #usersRatingGraphPlaceholder .flot-base { filter: brightness(var(--cn-shade)); }
+    #usersRatingGraphPlaceholder .flot-base { filter: brightness(.86); }
     #usersRatingGraphPlaceholder .legend > div { background: var(--cn-box) !important; }
     /* Our graph covers the native one, which keeps its layout and returns if CF changes its data. */
     #usersRatingGraphPlaceholder.cn-off { visibility: hidden; }
@@ -383,8 +352,8 @@
     .userActivityRoundBox rect.day:hover { stroke: var(--cn-fg); }
 
     /* Dark logo fallback is ready while the image decodes, including on mirrors. */
-    ${logo} { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
-    #header img.cn-logo { content: var(--cn-logo-mode,var(--cn-logo)); filter: none; opacity: 1; }
+    ${logo} { filter: invert(.9) hue-rotate(180deg); }
+    #header img.cn-logo { content: var(--cn-logo); filter: none; opacity: 1; }
     /* The notice flyout owns its display, positioning and open/closed state. */
     #header :is([class*="notification" i], [id*="notification" i]),
     #header .lang-chooser :is([bgcolor],[style*="background" i]) {
@@ -405,7 +374,7 @@
     }
     #header .cn-notice :is(span, b, a) { background: transparent !important; color: inherit !important; }
     #header .cn-notice a, #header a.cn-notice { color: var(--cn-link) !important; }
-    #header .cn-notice img { filter: invert(var(--cn-invert)) hue-rotate(calc(200deg * var(--cn-invert))); }
+    #header .cn-notice img { filter: invert(.9) hue-rotate(180deg); }
     #header .cn-icon { filter: url(#cn-key) !important; }
   }`);
   // Recolor only neutral pixels. Use alpha for antialiasing against the page.
@@ -527,7 +496,7 @@
           const f = Math.min(1, points / max);
           const hue = f < .7 ? 5 + 60*f : 47 + 310*(f - .7);
           cell.dataset.cnScore = '';
-          cell.style.setProperty('--cn-score', `hsl(${Math.round(hue)} 82% var(--cn-score-l))`);
+          cell.style.setProperty('--cn-score', `hsl(${Math.round(hue)} 82% 70%)`);
         }
       }
     };
@@ -542,7 +511,7 @@
   // Rating graph, redrawn as SVG from the data CF already loaded. Colors are CSS variables,
   // so themes apply live. Hover: nearest contest. Click: pin. Drag: zoom. Double-click: reset.
   // [lowest rating, rank, band color, opacity]. Bands get purer hues than the rank text,
-  // so neighbors such as pupil and specialist stay distinct. --cn-tint softens them on light themes.
+  // so neighbors such as pupil and specialist stay distinct.
   const bands = [[-1e4,'gray','#a3b0c0',.38],[1200,'green','#4bdc3a',.52],[1400,'cyan','#14d2f5',.54],
     [1600,'blue','#5585ff',.62],[1900,'violet','#be66ff',.56],[2100,'orange','#ff9630',.48],[2300,'orange','#ffb41f',.8],
     [2400,'red','#ff5c69',.54],[2600,'red','#ff2438',.72],[3000,'lgm','url(#cn-sky)',.52]];
@@ -608,7 +577,7 @@
             ${stripes.toReversed().map(s => [s.top,s.end].map(y => `<stop offset="${(y-T)/tall}" style="${s === sky ?
               'stop-opacity:0' : 'stop-color:'+bandColor(s.name)}"/>`).join('')).join('')}</linearGradient></defs>
         ${stripes.map(s => `<rect x="${L}" y="${s.top}" width="${wide}" height="${s.end-s.top}"
-          style="fill:${s.fill};fill-opacity:calc(var(--cn-tint)*${s.tint})"/>`).join('')}
+          style="fill:${s.fill};fill-opacity:${s.tint}"/>`).join('')}
         ${labels}
         <g class="cn-case" clip-path="url(#cn-plot)"><path class="cn-path" d="${line}"/>${shown.map(r =>
           `<circle cx="${X(r[0])}" cy="${Y(r[1])}" r="${size+1.3}"/>`).join('')}</g>
@@ -766,7 +735,7 @@
       const sel = `a.rated-user:is([href$="${p}" i],[href$="${p}/" i],[href*="${p}?" i],[href*="${p}#" i])`;
       rules.push(`
         body ${sel} {
-          filter: var(--cn-gradient-filter) !important;
+          filter: none !important;
           background-image: linear-gradient(90deg, ${c.a}, ${c.b}${c.flow ? ', '+c.a : ''}) !important;
           background-size: ${c.flow ? '200%' : '100%'} 100% !important; background-repeat: repeat-x !important;
           -webkit-background-clip: text !important; background-clip: text !important;
@@ -783,7 +752,6 @@
       @supports ((background-clip:text) or (-webkit-background-clip:text)) {
         ${rules.join('')}
         body .cn-clock {
-          filter: var(--cn-gradient-filter);
           display:inline-block; font-variant-numeric:tabular-nums; font-weight:750;
           background-image:linear-gradient(90deg,var(--cn-start),var(--cn-end)) !important;
           -webkit-background-clip:text !important; background-clip:text !important;
@@ -842,7 +810,7 @@
     host.id = 'cn-editor';
     const root = host.attachShadow({mode:'closed'});
     root.innerHTML = `<style>
-      dialog { width:min(344px,82vw); background:var(--cn-box); color:var(--cn-fg); color-scheme:var(--cn-scheme);
+      dialog { width:min(344px,82vw); background:var(--cn-box); color:var(--cn-fg); color-scheme:dark;
         border:1px solid var(--cn-line); border-radius:14px; padding:20px; font:14px/1.5 system-ui;
         box-shadow:0 16px 64px #0008; }
       dialog::backdrop { background:#0b10175c } dialog:has(#preset)::backdrop { background:transparent }
@@ -857,7 +825,7 @@
       button:disabled { opacity:.55; cursor:default } [hidden] { display:none !important }
       button:first-child { margin-right:auto } #save { color:var(--cn-bg); background:var(--cn-link); font-weight:650 }
       #error { margin-top:9px; color:var(--cn-bad); font-size:13px } #error:empty { display:none }
-      .preview { filter:var(--cn-gradient-filter); font-size:21px; font-weight:800; display:inline-block; font-variant-numeric:tabular-nums;
+      .preview { font-size:21px; font-weight:800; display:inline-block; font-variant-numeric:tabular-nums;
         background-clip:text; -webkit-background-clip:text; color:transparent }
       .swatches { background:var(--cn-bg); border:1px solid var(--cn-line); border-radius:7px;
         padding:10px; margin-top:12px; display:flex; flex-wrap:wrap; gap:6px 12px; font-weight:700 }
@@ -941,9 +909,7 @@
     if (document.getElementById('cn-editor')) return;
     const {$,dialog} = panel('CF Night · Theme', `
       <label><span>Palette</span><select id="preset">
-        ${['Dark','Light'].map((name,i) => `<optgroup label="${name}">${Object.entries(themes)
-          .filter(([, [bg]]) => (light(bg) >= .38) === Boolean(i))
-          .map(([k]) => `<option>${k}</option>`).join('')}</optgroup>`).join('')}
+        ${Object.keys(themes).map(name => `<option>${name}</option>`).join('')}
         <option>Custom</option></select></label>
       <label><span>Background</span><input id="bg" type="color"></label>
       <div class="swatches" aria-label="Rank colors">
@@ -964,7 +930,7 @@
       preview.textContent = `@media screen${followSystem ? ' and (prefers-color-scheme:dark)' : ''} { :root:root { ${themeCSS(value)} } }`;
       const actual = palette(value).bg;
       $('actual').textContent = actual === value ? `${actual} · Text and panels adjust automatically.`
-        : `${light(value) >= .38 ? 'Lightened' : 'Darkened'} to ${actual} for contrast.`;
+        : `Darkened to ${actual} for contrast.`;
     }
     show(isColor(theme) ? theme : themes.Charcoal[0]);
     $('preset').onchange = () => {

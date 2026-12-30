@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><title>CF Night tests</title>
+<style>body{font:14px verdana,arial,sans-serif;margin:20px;background:#fff}.roundbox{position:relative;border:1px solid #b9b9b9;padding:28px 14px 0;width:848.4px}
+.roundbox-lt,.roundbox-rt,.roundbox-lb,.roundbox-rb{position:absolute;width:5px;height:5px;background-image:linear-gradient(#fff,#fff)}</style>
+<!--scripts--></head><body id="body">
+<script>
+// Sections appear only when the query asks for them. Everything here is made up.
+const q=new URLSearchParams(location.search), has=k=>q.has(k), put=html=>document.write(html);
+const pic=(size,f)=>{const c=document.createElement('canvas');c.width=c.height=size;f(c.getContext('2d'));return c.toDataURL()};
+if(has('bell')){
+  // Codeforces' bell: a grey shape on solid white, at half opacity.
+  const bell=pic(20,x=>{x.fillStyle='#fff';x.fillRect(0,0,20,20);x.fillStyle='#c5c5c5';x.fillRect(5,3,10,12);x.fillStyle='#858585';x.fillRect(3,14,14,3)});
+  const flag=pic(20,x=>{x.fillStyle='#fff';x.fillRect(0,0,20,7);x.fillStyle='#03a';x.fillRect(0,7,20,6);x.fillStyle='#d00';x.fillRect(0,13,20,7)});
+  const made={img:`<img class="B" src="${bell}" style="opacity:.5">`,parent:`<a href="#" style="opacity:.5;display:inline-block"><img class="B" src="${bell}"></a>`,
+    background:`<span class="B" style="display:inline-block;width:20px;height:20px;opacity:.5;background:url(${bell})"></span>`,late:''}[q.get('bell')];
+  put(`<div id="header" style="height:90px;position:relative"><div class="lang-chooser" style="position:absolute;right:20px;z-index:2;text-align:right">
+    <div class="row">${made} | <a href="#"><img class="FL" src="${flag}" title="In English"></a></div><div><a href="/profile/x">x</a> | <a href="#">Logout</a></div>
+    <div class="N" style="background:#ffe">You have <a href="#">+177! Wow!</a></div></div></div>`);
+  if(q.get('bell')==='late')setTimeout(()=>{const i=new Image();i.className='B';i.style.opacity=.5;i.src=bell;document.querySelector('.row').prepend(i)},100);
+}
+put('<div id="pageContent">');
+if(has('clock'))put(`<div><span class="countdown">${q.get('clock')}</span></div>`);
+if(has('handles'))put(`<p><a class="rated-user user-blue" id="tester" href="/profile/Tester">Tester</a> <a class="rated-user user-blue" id="other" href="/profile/Tester2">Tester2</a></p><textarea id="box"></textarea>`);
+if(has('boxes')){
+  const x=pic(12,c=>{c.fillStyle='#fff';c.fillRect(0,0,12,12);c.strokeStyle='#777';c.lineWidth=2;c.moveTo(3,3);c.lineTo(9,9);c.moveTo(9,3);c.lineTo(3,9);c.stroke()});
+  put(`<div class="roundbox" id="old"><div class="roundbox-lt"></div><div class="roundbox-rt"></div><div class="roundbox-lb"></div><div class="roundbox-rb"></div>Old box</div>
+    <div id="sidebar"><div class="roundbox"><span class="tag-box">math <img id="mark" src="${x}"></span></div></div>`);
+}
+if(has('phase')){
+  const rows={practice:['Practice'],virtual:['Contest is running','1:30:00','Virtual participant'],live:['Contest is running','1:30:00','Contestant'],
+    spectator:['Contest is running','1:30:00'],finished:['Finished']}[q.get('phase')];
+  put(`<div id="sidebar"><div class="roundbox"><table class="rtable"><tr><th><a href="/contest/1919">Hello 2024</a></th></tr>${rows.map((r,i)=>
+    `<tr><td><span class="${i?'contest-state-regular':'contest-state-phase'}">${r}</span></td></tr>`).join('')}</table></div></div>`);
+}
+if(has('data')){
+  put(`<div class="roundbox"><div style="float:right;position:relative;text-align:right;bottom:2em;right:6px"><select><option>Only rated<option>All</select></div>
+    <div id="usersRatingGraphPlaceholder" style="width:100%;height:300px;padding:0;position:relative"></div></div><p style="height:60px"></p>`);
+  let seed=7;const rnd=()=>(seed=(seed*48271)%2147483647)/2147483647;
+  const titles=[[3000,'legendary grandmaster'],[2600,'international grandmaster'],[2400,'grandmaster'],[2300,'international master'],[2100,'master'],[1900,'candidate master'],[1600,'expert'],[1400,'specialist'],[1200,'pupil'],[-1e4,'newbie']];
+  // Rows have the shape of Codeforces' own: time, rating, contest, name, _, change, rank, link, title, _, id, _, _, date link.
+  const gen=(n,from,to,start,noise)=>{const rows=[];let old=from;for(let i=0;i<n;i++){const f=n>1?i/(n-1):1,v=Math.round(from+(to-from)*Math.sqrt(f)+(rnd()-.5)*noise);
+    const t=start+Math.round((1798554900000-start)*(n>1?Math.min(1,f+(i&&i<n-1?(rnd()-.5)*.5/n:0)):1));
+    rows.push([t,v,100+i,i===n-1?'Good Bye <img src=x onerror="window.xss=1"> 2026':`Codeforces Round ${100+i} (Div. 1)`,'',v-old,1+Math.floor(rnd()*900),
+      `/contest/${100+i}/standings/participant/9`,titles.find(x=>v>=x[0])[1],'',String(8000+i),'','','https://www.timeanddate.com/worldclock/fixedtime.html']);old=v}return rows};
+  const kind=q.get('data'), rows={many:()=>gen(312,1602,3700,1267117200000,260),some:()=>gen(58,1250,2380,1640000000000,170),
+    one:()=>gen(1,0,1390,1798554900000,0),all:()=>gen(120,1350,2500,1600000000000,120),none:()=>[],broken:()=>[]}[kind]();
+  const series=kind==='broken'?0:[{label:'tester',data:rows},{data:[]},{data:kind==='all'?rows.filter((r,i)=>i%3===1).map(r=>[r[0],r[1],-1]):[]}];
+  const plot=()=>{const box=document.getElementById('usersRatingGraphPlaceholder');box.innerHTML='<canvas width="848" height="300"></canvas>';
+    window.jQuery=el=>({data:()=>el===box?{getData:()=>series}:undefined})};
+  has('late')?setTimeout(plot,100):plot();
+}
+put('</div>');
+</script></body></html>
