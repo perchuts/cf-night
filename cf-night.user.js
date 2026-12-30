@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      2.5.0
-// @description  Codeforces themes, custom handles and countdowns, paired samples and local gitgud notes.
+// @version      2.5.1
+// @description  Seven dark themes for Codeforces, with vivid ranks, custom handle colors, a matching rating graph and a warming countdown.
+// @author       perchuts
+// @license      MIT
+// @homepageURL  https://github.com/perchuts/cf-night
+// @supportURL   https://github.com/perchuts/cf-night/issues
+// @updateURL    https://raw.githubusercontent.com/perchuts/cf-night/main/cf-night.user.js
+// @downloadURL  https://raw.githubusercontent.com/perchuts/cf-night/main/cf-night.user.js
 // @match        *://*.codeforces.com/*
 // @match        *://*.codeforc.es/*
 // @run-at       document-start
@@ -24,18 +30,18 @@
   // The optional helper only receives a request when you explicitly pair or save.
   const followSystem = false;  // true restores the system preference from the old setup
   const path = location.pathname.replace(/\/+$/, '');
-  // Page, text, link, and syntax accent. Background doubles as the saved preset ID.
+  // Page, text, link, and syntax accent. Background doubles as the saved preset ID. Abyss is the default.
   const themes = {
+    Abyss:     ['#071620','#d6ecf3','#57d4ff','#9ff2c3'],
     Charcoal:  ['#22272e','#cfd8e2','#82c1ff','#ff939f'],
     Dracula:   ['#282a36','#f8f8f2','#bd93f9','#ff79c6'],
     Midnight:  ['#101726','#d5dff0','#78dbf5','#ee9aff'],
     Pine:      ['#10241f','#daeae2','#6ee4b9','#ffbb83'],
     Ember:     ['#251a19','#f4e2d2','#ffb46a','#ff8898'],
     Aubergine: ['#24192f','#ece1fa','#e9a4ff','#85deee'],
-    Abyss:     ['#071620','#d6ecf3','#57d4ff','#9ff2c3'],
   };
   const isColor = s => typeof s === 'string' && /^#[\da-f]{6}$/i.test(s);
-  let theme = GM_getValue('theme', themes.Charcoal[0]);
+  let theme = GM_getValue('theme', themes.Abyss[0]);
 
   function light(hex) {
     const [r,g,b] = [1,3,5].map(i => {
@@ -46,7 +52,8 @@
   }
   const ranks = ['black','gray','green','cyan','blue','violet','orange','red','admin'];
   function palette(input) {
-    const base = isColor(input) ? input.toLowerCase() : themes.Charcoal[0];
+    const base = isColor(input) ? input.toLowerCase() : themes.Abyss[0];
+    // Custom backgrounds borrow Charcoal's neutral text and links.
     const [,fg,accent,keyword] = Object.values(themes).find(([bg]) => bg === base) || themes.Charcoal;
     let bg = base;
     while (light(bg) > .028) bg = blend(bg,'#000000',.06);
@@ -223,8 +230,9 @@
     .problem-statement .html2md-panel.input-output-copier { display: none !important; }
     .sample-tests .test-example-line-even { background: var(--cn-band) !important; }
     .sample-tests .test-example-line-odd { background: var(--cn-deep) !important; }
-    .sample-tests .test-example-line:is(.cn-pair,:hover), .problem-statement .darkhighlight {
-      background: var(--cn-focus) !important; box-shadow: inset 2px 0 var(--cn-link);
+    /* CF marks the hovered test, in input and output, with an inline color. */
+    .sample-tests .test-example-line[style*="background"], .problem-statement .darkhighlight {
+      background: var(--cn-focus) !important;
     }
     .ace-chrome .ace_gutter, .ace-chrome .ace_marker-layer .ace_active-line { background: var(--cn-band) !important; color: var(--cn-sub); }
     .ace-chrome .ace_cursor { color: var(--cn-fg); }
@@ -451,28 +459,6 @@
     new MutationObserver(fix).observe(header, {childList:true, subtree:true, characterData:true,
       attributes:true, attributeFilter:['href','title','alt','src','style']});
     window.addEventListener('load', fix, {once:true});
-  }
-
-  // One sample-test can contain several input/output pairs, each starting again at case 1.
-  function pairSamples() {
-    let active = [];
-    const clear = () => { for (const line of active) line.classList.remove('cn-pair'); active = []; };
-    for (const sample of document.querySelectorAll('.sample-test')) {
-      sample.addEventListener('pointerover', e => {
-        clear();
-        const line = e.target.closest('.test-example-line');
-        const key = line && [...line.classList].find(c => /^test-example-line-\d+$/.test(c));
-        if (!key) return;
-        const block = line.closest('.input, .output');
-        if (!block) return;
-        const input = block.matches('.input') ? block : block.previousElementSibling;
-        const output = input?.nextElementSibling;
-        if (!input?.matches('.input') || !output?.matches('.output')) return;
-        active = [...input.querySelectorAll('.' + key), ...output.querySelectorAll('.' + key)];
-        for (const el of active) el.classList.add('cn-pair');
-      });
-      sample.addEventListener('pointerleave', clear);
-    }
   }
 
   // Color positive CF scores by fraction of the column maximum. Ignore ICPC +/− cells.
@@ -932,13 +918,13 @@
       $('actual').textContent = actual === value ? `${actual} · Text and panels adjust automatically.`
         : `Darkened to ${actual} for contrast.`;
     }
-    show(isColor(theme) ? theme : themes.Charcoal[0]);
+    show(isColor(theme) ? theme : themes.Abyss[0]);
     $('preset').onchange = () => {
       if ($('preset').value === 'Custom') $('bg').focus();
       else show(themes[$('preset').value][0]);
     };
     $('bg').oninput = () => show($('bg').value);
-    $('reset').onclick = () => show(themes.Charcoal[0]);
+    $('reset').onclick = () => show(themes.Abyss[0]);
     $('save').onclick = () => {
       theme = $('bg').value;
       GM_setValue('theme',theme);
@@ -1132,7 +1118,6 @@
     const header = document.querySelector('#header');
     if (header) headerFixes(header);
     document.querySelectorAll('table.standings').forEach(standings);
-    pairSamples();
     const graph = document.getElementById('usersRatingGraphPlaceholder');
     if (graph) ratingGraph(graph);
     colorControls();

@@ -112,19 +112,28 @@ async function features(b, test) {
   });
 
   // --- Themes, header and older boxes
-  await test('theme picker previews, saves and applies',async () => {
+  await test('theme picker starts at Abyss, previews, saves and resets',async () => {
     await b.open('/profile/tester?handles');
+    assert.equal(await css(':root','--cn-bg'),'#071620');
     await menu('Theme…');
+    assert.equal(await b.run(`${dialog('preset')}.value`),'Abyss');
     await set('preset','Dracula');
     assert.equal(await css(':root','--cn-bg'),'#282a36');
     await press(dialog('cancel'));
     await until(async () => !await open(),'dialog closes');
-    assert.equal(await css(':root','--cn-bg'),'#22272e');
-    await menu('Theme…');
-    await set('preset','Abyss');
-    await press(dialog('save'));
-    assert.equal((await saved()).theme,'#071620');
     assert.equal(await css(':root','--cn-bg'),'#071620');
+    await menu('Theme…');
+    await set('preset','Charcoal');
+    await press(dialog('save'));
+    assert.equal((await saved()).theme,'#22272e');
+    assert.equal(await css(':root','--cn-bg'),'#22272e');
+    await until(async () => !await open(),'dialog closes');
+    await menu('Theme…');
+    assert.equal(await b.run(`${dialog('preset')}.value`),'Charcoal');
+    await press(dialog('reset'));
+    assert.equal(await css(':root','--cn-bg'),'#071620');
+    await b.open(`/profile/tester?handles&${gm({theme:'#282a36'})}`);  // A saved theme beats the default.
+    assert.equal(await css(':root','--cn-bg'),'#282a36');
   });
   await test('bell and message line leave no box, however the bell is built',async () => {
     for (const bell of ['img','parent','background','late']) {
@@ -145,6 +154,20 @@ async function features(b, test) {
     const [x,y] = await b.run(`(() => { const r = document.querySelector('#mark').getBoundingClientRect(); return [r.x,r.y]; })()`);
     const [tag,corner] = await b.pixels([[x-2,y+5],[x+1.2,y+1.2]]);  // Just left of the mark, and its corner.
     assert.ok(Math.max(...tag.map((v,i) => Math.abs(v-corner[i]))) <= 3,`${corner} on ${tag}`);
+  });
+
+  await test("Codeforces' sample highlight is recolored and nothing covers the text",async () => {
+    await b.open(problem+'?samples');
+    const look = () => b.run(`[...document.querySelectorAll('.test-example-line')].map(e => { const c = getComputedStyle(e);
+      return [c.backgroundColor, c.boxShadow, c.borderLeftWidth, c.paddingLeft, getComputedStyle(e,'::before').content].join('|'); })`);
+    const before = await look();
+    await b.move(...await center(find('.input .test-example-line-1')));
+    const after = await look(), changed = after.flatMap((v,i) => v === before[i] ? [] : [i]);
+    assert.deepEqual(changed,[1,2,4]);  // Both input lines of the test, and its output.
+    for (const v of [...before,...after]) assert.match(v,/^rgb\(\d+, \d+, \d+\)\|none\|0px\|0px\|none$/);
+    assert.notEqual(after[1],'rgb(255, 253, 231)|none|0px|0px|none');
+    await b.move(2,2);
+    assert.deepEqual(await look(),before);
   });
 
   // --- Handles
