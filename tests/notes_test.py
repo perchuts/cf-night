@@ -42,8 +42,8 @@ class Notes(unittest.TestCase):
         head, _, answer = done.stdout.partition(b"\r\n\r\n")
         return int(head.split()[1]), json.loads(answer)
 
-    def note(self, mode, contest=1919, index="A", text="Try  a greedy\nfirst", confidence=60):
-        return self.request({"mode": mode, "contest": contest, "index": index, "text": text, "confidence": confidence})
+    def note(self, mode, contest=1919, index="A", text="Try  a greedy\nfirst", confidence=60, **more):
+        return self.request({"mode": mode, "contest": contest, "index": index, "text": text, "confidence": confidence, **more})
 
     def saved(self):
         path = self.home / ".local/share/gitgud/notes.json"
@@ -84,13 +84,39 @@ class Notes(unittest.TestCase):
         note, = self.saved()["sessions"]["s1"]["notes"]
         self.assertEqual((note["text"], note["confidence"]), ("Try a greedy first", 60))
 
-    def test_mashup_takes_its_own_letters(self):
-        self.assertEqual(self.note("mashup", contest=GYM)[0], 422)
-        local = "0123456789abcdef"
+    def mashups(self, **gyms):
+        """Saved mashups, by local ID, with the Gym each one is attached to."""
         self.write(".local/share/gitgud/mashups.json", {"version": 1, "mashups": [{
             "manifest": {"v": 1, "id": local, "name": "gitgud " + local, "durationMinutes": 120,
                          "problems": [{"letter": "A", "contestId": 1919, "index": "D"}]},
-            "handles": ["tester"], "reports": {}, "created_at": 1, "preset": "", "contest_id": GYM}]})
+            "handles": ["tester"], "reports": {}, "created_at": 1, "preset": "", "contest_id": gym}
+            for local, gym in gyms.items()]})
+
+    def test_mashup_is_known_by_its_name_before_gitgud_attaches_it(self):
+        local, latest, attached = "0123456789abcdef", "a" * 16, "b" * 16
+        self.mashups(**{local: None, latest: None, attached: GYM + 1})
+        path = self.home / ".local/share/gitgud/mashups.json"
+        before = path.read_bytes()
+        # Without the name nothing is guessed, not even from the latest mashup.
+        status, answer = self.note("mashup", contest=GYM)
+        self.assertEqual(status, 422)
+        self.assertIn(f"gitgud mashup attach {GYM}", answer["error"])
+        for wrong in ("c" * 16, attached, "A" * 16, "", 5):
+            with self.subTest(mashup=wrong):
+                self.assertEqual(self.note("mashup", contest=GYM, mashup=wrong)[0], 422)
+        self.assertEqual(self.note("start-vc", mashup=local)[0], 422)
+        self.assertEqual(self.saved(), {})
+        self.assertEqual(self.note("mashup", contest=GYM, index="B", mashup=local)[0], 422)
+        self.assertEqual(self.note("mashup", contest=GYM, mashup=local), (200, {"ok": True, "mode": "mashup"}))
+        # An attachment made by the user counts more than the name.
+        self.assertEqual(self.note("mashup", contest=GYM + 1, mashup=local)[0], 200)
+        self.assertEqual(sorted(self.saved()["mashups"]), [local, attached])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_mashup_takes_its_own_letters(self):
+        self.assertEqual(self.note("mashup", contest=GYM)[0], 422)
+        local = "0123456789abcdef"
+        self.mashups(**{local: GYM})
         self.assertEqual(self.note("mashup", contest=GYM, index="B")[0], 422)
         self.assertEqual(self.note("mashup", contest=GYM), (200, {"ok": True, "mode": "mashup"}))
         self.assertEqual(self.saved()["mashups"][local][0]["letter"], "A")

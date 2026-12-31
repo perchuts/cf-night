@@ -51,14 +51,16 @@ def practice(handle, contest, index):
 
 
 def record(payload, handle):
-    if not isinstance(payload, dict) or set(payload) != {"mode", "contest", "index", "text", "confidence"}:
+    if not isinstance(payload, dict) or set(payload) - {"mashup"} != {"mode", "contest", "index", "text", "confidence"}:
         raise Refused("Invalid note fields.")
     mode, contest, index = payload["mode"], payload["contest"], payload["index"]
-    confidence, text = payload["confidence"], payload["text"]
+    confidence, text, local = payload["confidence"], payload["text"], payload.get("mashup")
     if (mode not in ("auto", "practice", "vc", "live", "mashup", "start-vc", "start-live") or
             type(contest) is not int or not 1 <= contest <= 2147483647 or
             not isinstance(index, str) or not mashup.ORIGINAL_INDEX.fullmatch(index)):
         raise Refused("Invalid problem or mode.")
+    if local is not None and (mode != "mashup" or not isinstance(local, str) or not re.fullmatch("[0-9a-f]{16}", local)):
+        raise Refused("Invalid mashup.")
     if confidence is not None and (type(confidence) is not int or not 0 <= confidence <= 100):
         raise Refused("Confidence must be a whole number from 0 to 100.")
     if not isinstance(text, str) or not 0 < len(text) <= 4000 or not notes.clean(text) or re.search(
@@ -68,13 +70,17 @@ def record(payload, handle):
     now = core.now_ts()
     manifest = None
     if mode == "mashup":
-        history = mashup.History(core.data_dir() / "mashups.json")
-        found = [r for r in history.for_handle(handle) if r["contest_id"] == contest]
+        records = mashup.History(core.data_dir() / "mashups.json").for_handle(handle)
+        # gitgud attaches a mashup at its first report, usually after the contest. Until then, only the ID in the
+        # contest's name says which one it is. Attaching is left to gitgud, which verifies the contest.
+        found = ([r for r in records if r["contest_id"] == contest] or
+                 [r for r in records if r["contest_id"] is None and r["manifest"]["id"] == local])
         if len(found) != 1:
-            raise Refused("No unique attached mashup for this Gym. Check gitgud mashup list.")
+            raise Refused("This Gym is not linked to a gitgud mashup. "
+                          f"If it is your latest one, run gitgud mashup attach {contest}.")
         manifest = found[0]["manifest"]
         if index not in {p["letter"] for p in manifest["problems"]}:
-            raise Refused("This letter is missing from the attached mashup.")
+            raise Refused("This letter is missing from the mashup.")
 
     active = practice(handle, contest, index) if mode in ("auto", "practice") else None
     if mode == "practice" and not active:

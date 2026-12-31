@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      3.0.0
+// @version      3.0.1
 // @description  Seven dark themes for Codeforces, with vivid ranks, custom handle colors, a matching rating graph and a warming countdown.
 // @author       perchuts
 // @license      MIT
@@ -1072,9 +1072,21 @@
     return live ? 'start-live' : 'auto';
   }
 
+  // gitgud learns a mashup's Gym number only at its first report, usually after the contest.
+  // Until then, the name gitgud gave the contest, in the sidebar, says which mashup it is.
+  function mashupId(contest) {
+    for (const link of document.querySelectorAll('#sidebar a[href*="/gym/"]')) {
+      const name = /^gitgud ([0-9a-f]{16})$/.exec(link.textContent.trim());
+      if (name && link.pathname.replace(/\/+$/,'') === `/gym/${contest}`) return name[1];
+    }
+    return null;
+  }
+
   // Copy a fixed prefix, never shell commands containing the user's note or page text.
   function commandFor({mode, contest, index}) {
     if (mode === 'practice') return 'gitgud note';
+    const local = mode === 'mashup' && mashupId(contest);
+    if (local) return `gitgud mashup --id ${local} note ${index}`;
     return `gitgud ${mode === 'auto' ? 'vc' : mode.replace(/^start-/, '')} note ${contest} ${index}`;
   }
   function toast(text) {
@@ -1169,7 +1181,8 @@
           await localRequest(code, {ping:true});
           GM_setValue('notes-pairing',code);
         }
-        const reply = await localRequest(code,{mode:selected, contest, index, text, confidence});
+        const local = selected === 'mashup' && mashupId(contest);
+        const reply = await localRequest(code,{mode:selected, contest, index, text, confidence, ...(local && {mashup:local})});
         dialog.close();
         toast(`Saved · ${reply.mode} · ${title}${confidence === null ? '' : ' · '+confidence+'%'}`);
       } catch (error) {

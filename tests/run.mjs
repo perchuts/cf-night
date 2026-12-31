@@ -289,6 +289,20 @@ async function features(b, test) {
     await until(open,'Alt+Shift+N');
     assert.equal(await b.run(`${dialog('mode')}.value`),'start-live');
   });
+  await test('a mashup note says which mashup the Gym is, from the name gitgud gave it',async () => {
+    const id = '0123456789abcdef';
+    for (const [gym,name,local] of [[700001,'gitgud '+id,id],[700001,'My gitgud training',null],[700002,'gitgud '+id,null]]) {
+      await b.open(`/gym/${gym}/problem/B?mashup=${encodeURIComponent(name)}&${gm({'notes-pairing':pairing})}`);
+      await b.key('n',{alt:true});
+      await until(open,'dialog opens');
+      assert.equal(await b.run(`${dialog('copy')}.title.split(' · ')[1]`),
+        local ? `gitgud mashup --id ${id} note B` : `gitgud mashup note ${gym} B`);
+      await write('try parity');
+      await until(async () => (await requests()).length === 1 && !await open(),'note is sent');
+      assert.deepEqual((await requests())[0].data,
+        {mode:'mashup',contest:gym,index:'B',text:'try parity',confidence:null,...(local && {mashup:local})});
+    }
+  });
   await test('notes ask to pair first and keep your text when saving fails',async () => {
     await b.open(problem+'?phase=virtual');
     await b.key('n',{alt:true});

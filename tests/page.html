@@ -47,6 +47,7 @@ if(has('samples')){
   for(const l of document.querySelectorAll('.test-example-line'))for(const [on,color] of [['mouseenter','rgb(255, 253, 231)'],['mouseleave','']])
     l.addEventListener(on,()=>document.querySelectorAll('.'+l.classList[2]).forEach(e=>e.style.backgroundColor=color));
 }
+if(has('mashup'))put(`<div id="sidebar"><div class="roundbox"><table class="rtable"><tr><th><a href="/gym/700001">${q.get('mashup')}</a></th></tr></table></div></div>`);
 if(has('phase')){
   const rows={practice:['Practice'],virtual:['Contest is running','1:30:00','Virtual participant'],live:['Contest is running','1:30:00','Contestant'],
     spectator:['Contest is running','1:30:00'],finished:['Finished']}[q.get('phase')];
