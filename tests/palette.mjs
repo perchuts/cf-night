@@ -22,8 +22,9 @@ const text = ['fg','sub','link','visited','title','ok','bad','keyword','str','ty
 function check(background, apart = .06) {
   const p = palette(background), least = (name,color,surface,limit = 4.49) =>
     assert.ok(contrast(color,surface) >= limit,`${background}: ${name} has contrast ${contrast(color,surface).toFixed(2)}`);
-  for (const surface of ['bg','box','band','deep','pass','fail','hover','focus'])
+  for (const surface of ['bg','box','band','deep','pass','fail','hover','lift','focus'])
     for (const name of text) least(`${name} on ${surface}`,p[name],p[surface]);
+  least('red on a hovered row',p['red-lift'],p.hover); least('red on a hovered stripe',p['red-lift'],p.lift);
   least('red on bg',p.red,p.bg); least('red on box',p['red-box'],p.box); least('red on a selected row',p['red-tint'],p.focus);
   const solid = bands.filter(b => b[1] !== 'lgm').map(b => [b[0],blend(p.box,b[2],b[3])]);
   // Bands above gray must look about equally bright.

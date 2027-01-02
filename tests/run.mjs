@@ -214,13 +214,16 @@ async function features(b, test) {
       return b.run(`[...document.querySelectorAll('[data-submission-id]')].map(r => { const c = getComputedStyle(r.cells[0]);
         return [getComputedStyle(r.cells[1]).backgroundColor, c.backgroundColor, c.borderLeftWidth, c.borderLeftColor, getComputedStyle(r.querySelector('a')).color].join('|'); })`);
     };
-    const others = await rows('nnnn'), hovered = await rows('nnnn',1);
+    const others = await rows('nnnn'), hovered = await rows('nnnn',1), stripe = await rows('nnnn',0);
     assert.deepEqual(await rows('yyyy'),others);
     assert.deepEqual(await rows('yyyy',1),hovered);
-    assert.ok(others[0] === others[2] && others[1] === others[3] && hovered[1] !== others[1]);
+    assert.deepEqual(await rows('yyyy',0),stripe);
+    assert.ok(others[0] === others[2] && others[1] === others[3]);
+    assert.equal(new Set([others[0],others[1],stripe[0],hovered[1]].map(r => r.split('|')[0])).size,4);  // Both stripes react to the pointer.
     const mixed = await rows('yynn');
     assert.equal(mixed[0],mixed[1]);  // The same on dark and light rows.
-    assert.ok(!others.includes(mixed[0]) && mixed[0] !== hovered[1]);
+    assert.ok(!others.includes(mixed[0]) && ![stripe[0],hovered[1]].includes(mixed[0]));
+    assert.equal((await rows('yynn',0))[0],mixed[0]);
     assert.deepEqual(mixed.slice(2),others.slice(2));
   });
 
