@@ -219,7 +219,9 @@ async function features(b, test) {
     assert.deepEqual(await rows('yyyy',1),hovered);
     assert.deepEqual(await rows('yyyy',0),stripe);
     assert.ok(others[0] === others[2] && others[1] === others[3]);
-    assert.equal(new Set([others[0],others[1],stripe[0],hovered[1]].map(r => r.split('|')[0])).size,4);  // Both stripes react to the pointer.
+    const back = row => row.split('|')[0];
+    assert.equal(back(stripe[0]),back(hovered[1]));  // One hover color, unlike either stripe.
+    assert.ok(![others[0],others[1]].map(back).includes(back(hovered[1])));
     const mixed = await rows('yynn');
     assert.equal(mixed[0],mixed[1]);  // The same on dark and light rows.
     assert.ok(!others.includes(mixed[0]) && ![stripe[0],hovered[1]].includes(mixed[0]));

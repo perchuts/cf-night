@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      3.0.3
+// @version      3.0.4
 // @description  Seven dark themes for Codeforces, with vivid ranks, custom handle colors, a matching rating graph and a warming countdown.
 // @author       perchuts
 // @license      MIT
@@ -59,10 +59,10 @@
     while (light(bg) > .028) bg = blend(bg,'#000000',.06);
     const box = blend(bg,'#ffffff',.055), band = blend(bg,'#ffffff',.033), deep = blend(bg,'#000000',.2);
     const pass = blend(bg,'#0cbb50',.135), fail = blend(bg,'#f04163',.13);
-    // Hovering lifts a dark or a light stripe by the same small step.
-    const hover = blend(bg,accent,.06), lift = blend(band,accent,.06), focus = blend(bg,accent,.16);
+    // Start from the light stripe: a hovered dark row sits between two of them and must stand out.
+    const hover = blend(band,accent,.06), focus = blend(bg,accent,.16);
     // Compare against the brightest surface, including selected and solved rows.
-    const edge = Math.max(...[bg,box,band,deep,pass,fail,hover,lift,focus].map(light));
+    const edge = Math.max(...[bg,box,band,deep,pass,fail,hover,focus].map(light));
     function readable(color, surface = edge) {
       for (let i=0; i<50; i++) {
         if (light(color)+.05 >= (surface+.05)*4.5) return color;
@@ -70,7 +70,7 @@
       }
       return '#ffffff';
     }
-    const p = {bg,box,band,deep,pass,fail,hover,lift,focus,fg:readable(fg),
+    const p = {bg,box,band,deep,pass,fail,hover,focus,fg:readable(fg),
       line:blend(bg,fg,.25),sub:readable(blend(bg,fg,.78)),math:blend(fg,'#ffffff',.48),
       title:readable(blend(accent,fg,.42)),link:readable(accent),visited:readable(blend(accent,'#e3b7ff',.55)),
       ok:readable('#39ef63'),bad:readable('#ff8095'),keyword:readable(keyword),str:readable('#9cd8b3'),
@@ -83,7 +83,7 @@
     // Keep the GM red saturated where the surface permits it.
     p['red-tint'] = p.red;
     p['red-box'] = readable(colors[7],light(box));
-    p['red-lift'] = readable(colors[7],light(lift));
+    p['red-hover'] = readable(colors[7],light(hover));
     p.red = readable(colors[7],light(bg));
     const rainbow = ['#ff414b','#ff9234','#ffd719','#6fea39','#20ee71','#20eed0',
                      '#19dbff','#499fff','#7363ff','#b056ff','#ff54ee','#ff52a4','#ff414b'];
@@ -205,7 +205,6 @@
     /* Drop the site's own blue. Your rows among others get ours back below. */
     .datatable table tr.highlighted-row > td:where(:not(.dark)) { background: none !important; }
     .datatable table tr:hover > td { background-color: var(--cn-hover) !important; }
-    .datatable table tr:hover > td:where(.dark) { background-color: var(--cn-lift) !important; }
     ${mine} > td { background: var(--cn-focus) !important; }
     #body ${mine} > td:first-child { border-left: 3px solid var(--cn-link) !important; }
     .datatable .problems tr.accepted-problem > td { background-color: var(--cn-pass) !important; }
@@ -290,7 +289,7 @@
     .standings td [data-cn-score] { color: var(--cn-score) !important; }
 
     :is(.roundbox, .datatable, .menu-box) { --cn-red: var(--cn-red-box); }
-    .datatable tr:hover { --cn-red: var(--cn-red-lift); }
+    .datatable tr:hover { --cn-red: var(--cn-red-hover); }
     .datatable tr:is(.accepted-problem,.rejected-problem), ${mine} { --cn-red: var(--cn-red-tint); }
     /* The site's rank classes also work for handles inserted after page load. */
     ${ranks.map(rank => `
