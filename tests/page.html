@@ -47,6 +47,13 @@ if(has('samples')){
   for(const l of document.querySelectorAll('.test-example-line'))for(const [on,color] of [['mouseenter','rgb(255, 253, 231)'],['mouseleave','']])
     l.addEventListener(on,()=>document.querySelectorAll('.'+l.classList[2]).forEach(e=>e.style.backgroundColor=color));
 }
+if(has('status')){
+  // A submissions table. Codeforces marks your own rows, and every second row is dark.
+  const mine=q.get('status');
+  put(`<style>.datatable table{background-color:#fff} .datatable td{border:1px solid #e1e1e1;padding:8px} .datatable td.dark{background-color:#f8f8f8} .datatable .highlighted-row td{background-color:#def}</style>
+    <div class="datatable" style="width:600px"><div style="background-color:white"><table class="status-frame-datatable" style="width:100%;border-collapse:collapse"><tr class="first-row"><th>#</th><th>Who</th></tr>${[...mine].map((c,i)=>{const d=i%2?'':'dark';
+    return `<tr data-submission-id="${i+1}" class="${c==='y'?'highlighted-row':''}"><td class="${d}">${i+1}</td><td class="${d}"><a class="rated-user user-red" href="/profile/x">x</a></td></tr>`}).join('')}</table></div></div>`);
+}
 if(has('mashup'))put(`<div id="sidebar"><div class="roundbox"><table class="rtable"><tr><th><a href="/gym/700001">${q.get('mashup')}</a></th></tr></table></div></div>`);
 if(has('phase')){
   const rows={practice:['Practice'],virtual:['Contest is running','1:30:00','Virtual participant'],live:['Contest is running','1:30:00','Contestant'],

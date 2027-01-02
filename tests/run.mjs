@@ -206,6 +206,23 @@ async function features(b, test) {
     await b.move(2,2);
     assert.deepEqual(await look(),before);
   });
+  await test('your rows stand out among others, but not where every row is yours',async () => {
+    // Each row's background, left edge and red, with the pointer on the row at index `over`.
+    const rows = async (kinds, over) => {
+      await b.open(`/submissions/x?status=${kinds}`);
+      await b.move(...over === undefined ? [2,2] : await center(`document.querySelectorAll('[data-submission-id]')[${over}]`));
+      return b.run(`[...document.querySelectorAll('[data-submission-id]')].map(r => { const c = getComputedStyle(r.cells[0]);
+        return [getComputedStyle(r.cells[1]).backgroundColor, c.backgroundColor, c.borderLeftWidth, c.borderLeftColor, getComputedStyle(r.querySelector('a')).color].join('|'); })`);
+    };
+    const others = await rows('nnnn'), hovered = await rows('nnnn',1);
+    assert.deepEqual(await rows('yyyy'),others);
+    assert.deepEqual(await rows('yyyy',1),hovered);
+    assert.ok(others[0] === others[2] && others[1] === others[3] && hovered[1] !== others[1]);
+    const mixed = await rows('yynn');
+    assert.equal(mixed[0],mixed[1]);  // The same on dark and light rows.
+    assert.ok(!others.includes(mixed[0]) && mixed[0] !== hovered[1]);
+    assert.deepEqual(mixed.slice(2),others.slice(2));
+  });
 
   // --- Handles
   await test('handle colors apply to that handle only',async () => {

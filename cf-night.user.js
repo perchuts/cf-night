@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CF Night
 // @namespace    local.perchuts.cf-night
-// @version      3.0.1
+// @version      3.0.2
 // @description  Seven dark themes for Codeforces, with vivid ranks, custom handle colors, a matching rating graph and a warming countdown.
 // @author       perchuts
 // @license      MIT
@@ -95,6 +95,9 @@
   }
 
   const logo = '#header img[alt="Codeforces" i], #header img[src*="codeforces-logo" i]';
+
+  // Your own rows, unless the whole table is yours: on your submissions page, marking every row says nothing.
+  const mine = '.datatable table:where(:has(tr:not(.highlighted-row) > td)) tr.highlighted-row';
 
   // Paint before the page loads. Keep CF's layout, native links, copy targets and form controls.
   GM_addStyle(`@media ${followSystem ? 'screen and (prefers-color-scheme: dark)' : 'screen'} {
@@ -197,9 +200,11 @@
       border-color: var(--cn-line) !important;
     }
     .datatable table td.dark, body .roundbox .rtable th { background-color: var(--cn-band) !important; }
+    /* Drop the site's own blue. Your rows among others get ours back below. */
+    .datatable table tr.highlighted-row > td:where(:not(.dark)) { background: none !important; }
     .datatable table tr:hover > td { background-color: var(--cn-hover) !important; }
-    .datatable .highlighted-row > td, .datatable tr.highlighted-row:hover > td { background: var(--cn-focus) !important; }
-    #body .datatable tr.highlighted-row > td:first-child { border-left: 3px solid var(--cn-link) !important; }
+    ${mine} > td { background: var(--cn-focus) !important; }
+    #body ${mine} > td:first-child { border-left: 3px solid var(--cn-link) !important; }
     .datatable .problems tr.accepted-problem > td { background-color: var(--cn-pass) !important; }
     .datatable .problems tr.rejected-problem > td { background-color: var(--cn-fail) !important; }
     /* Reuse the native edge. No grey border behind an extra inset stripe. */
@@ -282,7 +287,7 @@
     .standings td [data-cn-score] { color: var(--cn-score) !important; }
 
     :is(.roundbox, .datatable, .menu-box) { --cn-red: var(--cn-red-box); }
-    .datatable tr:is(:hover,.highlighted-row,.accepted-problem,.rejected-problem) { --cn-red: var(--cn-red-tint); }
+    .datatable tr:is(:hover,.accepted-problem,.rejected-problem), ${mine} { --cn-red: var(--cn-red-tint); }
     /* The site's rank classes also work for handles inserted after page load. */
     ${ranks.map(rank => `
     body .user-${rank}, body a.user-${rank}:any-link { color: var(--cn-${rank}) !important; }
